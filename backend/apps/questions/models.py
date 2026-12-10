@@ -360,6 +360,23 @@ class ImportBatch(models.Model):
     )
     report = models.JSONField("导入报告", default=list, blank=True)
     imported_at = models.DateTimeField("导入时间", auto_now_add=True)
+    # 6.9.25 网页导入审计：谁传的、原文件名、试跑/正式
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="import_batches",
+        verbose_name="上传人",
+    )
+    source_filename = models.CharField("原始文件名", max_length=255, blank=True)
+    MODE_CHOICES = [
+        ("apply", "正式导入"),
+        ("preview", "试跑预览"),
+    ]
+    mode = models.CharField(
+        "导入模式", max_length=10, choices=MODE_CHOICES, default="apply"
+    )
 
     class Meta:
         verbose_name = "导入批次"

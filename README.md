@@ -18,9 +18,14 @@ Django 5.2 + DRF   ·   Vue 3 + Vite + Element Plus   ·   SQLite   ·   KaTeX
 
 **管理侧**
 - 题库：增删改查、按学科/题型/难度/审核状态筛选、知识点挂接
+- **网页导入**：管理员上传 `.jsonl` / `.json` / `.csv`，先「校验预览」再「确认导入」；5 MB / 2000 行上限、学科必须与文件一致、按 `content_hash` 幂等、逐行失败原因可见（上传全程内存解析，不落临时文件）
 - 审核流：`needs_review` → `approved`，只有审核通过**且**已发布的题才进入抽题池
 - 学科、知识点管理；导入批次可追溯
 - 登录审计日志（只记录不锁 IP）、`/admin/` 可限制为仅局域网访问
+
+**账号**
+- 注册三档开关：`closed` / **`invite`（默认，需邀请码）** / `open`（可自助注册，但需管理员启用）
+- 开放注册不等于开放权限：新用户只能看题、答题、报错，不能改题、不能导入、进不了 `/admin/`
 
 **导入流水线**（`scripts/extract/`）
 - PDF 页 → 渲染 PNG → OCR → 结构化 JSONL → 幂等导入
@@ -85,6 +90,8 @@ cd backend
 | `SMARTQUIZ_PUBLIC_HTTPS_HOSTS` | 经上游 TLS 终结的 Host，请求强制 HTTPS |
 | `SMARTQUIZ_ADMIN_LAN_ONLY` / `SMARTQUIZ_ADMIN_LAN_NETWORKS` | 限制 `/admin/` 仅内网 |
 | `SMARTQUIZ_DB_PATH` | SQLite 路径，默认 `<repo>/data/db.sqlite3` |
+| `SMARTQUIZ_REGISTRATION_MODE` | `closed` / `invite`（默认）/ `open` |
+| `SMARTQUIZ_INVITE_CODE` | 邀请码；留空时 `invite` 自动退化为 `closed` |
 
 ## 项目结构
 
@@ -102,7 +109,8 @@ backend/
     login_rate.py       登录审计（只记录，不锁 IP）
     proxy_scheme.py     上游 TLS 终结时强制识别 HTTPS
     kp_rules.json       知识点自动挂接规则
-  apps/questions/migrations/     0001 ~ 0011
+  apps/questions/migrations/     0001 ~ 0012
+  apps/questions/import_service.py  CLI 与网页导入共用的校验/写库核心
 frontend/
   src/views/            QuestionBank / DailyPaper / Dashboard / ...
   src/components/       MathText（KaTeX）、ReportDialog
@@ -136,9 +144,12 @@ python backend/manage.py import_questions --file out.jsonl --dry-run
 ## 测试
 
 ```bash
-cd backend  && .venv/bin/python manage.py test apps.questions    # 195 项
-cd frontend && node tests/mathNormalize.test.mjs                  # 20 项
-cd frontend && node tests/textClean.test.mjs                      # 7 项
+cd backend && .venv/bin/python manage.py test apps.questions      # 222 项
+cd frontend
+node tests/mathNormalize.test.mjs        # 20 项：伪 LaTeX 归一化
+node tests/textClean.test.mjs            #  7 项：解析清洗、时间、hash
+node tests/importRegistration.test.mjs   # 12 项：导入与注册的纯函数
+node tests/optionLineHeight.test.mjs     #  1 项：选项行高（防公式重叠）
 ```
 
 前端单测用 Node 内置 `node:test`，不引入额外依赖。
@@ -160,6 +171,7 @@ cd frontend && node tests/textClean.test.mjs                      # 7 项
 ## 已知限制
 
 - SQLite 单文件：适合家庭 / 小团队，不适合高并发写入
+- 注册限速按 `REMOTE_ADDR`：若部署在反向代理后面，所有公网用户可能共享同一份额度
 - 每份试卷 20 题、固定难度配比，暂不支持自定义模板
 - OCR 抽取的题目需要人工审核：代码题可能出现大括号丢失、`!=` 变 `=` 等识别错误，界面提供「报错」入口用于收集
 - 未实现错题本与学习统计

@@ -984,8 +984,19 @@ onUnmounted(() => {
 
 .option-row {
   padding: 6px 0;
+  min-height: 32px;
   border-bottom: 1px solid #ebeef5;
-  line-height: 1.6;
+  /* 6.9.22：含 ∫/π∫ 的选项行盒较高，1.6 会让上下两行视觉重叠 */
+  line-height: 1.9;
+  overflow: visible;
+}
+
+.option-row :deep(.el-radio__label),
+.option-row :deep(.el-checkbox__label) {
+  line-height: 1.9;
+  overflow: visible;
+  white-space: normal;
+  vertical-align: middle;
 }
 
 .unlock-bar {

@@ -53,4 +53,8 @@ AnswerRecord  （答题记录，按 paper + question 唯一）
 
 ## ImportBatch
 
-每次导入一条：`file_name`、`subject`、`total_rows`、`success_count`、`failed_count`、`report`（JSON 明细）、`status`。
+每次导入一条：`file_name`、`subject`、`total_rows`、`success_count`、`failed_count`、`report`（JSON 明细）、`status`，
+以及 6.9.25 新增的 `uploaded_by`（谁导的）、`source_filename`（原始文件名）、`mode`（`apply` / `preview`）。
+
+> 注册不引入新表：用 Django `User.is_active` 区分「可登录」与「待管理员启用」，
+> 注册/拒绝事件写入审计日志。

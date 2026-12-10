@@ -1,8 +1,10 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuth } from '../stores/auth'
+import { getRegistrationInfo } from '../api/auth'
+import { registrationUiState } from '../utils/importRegistration'
 
 const router = useRouter()
 const route = useRoute()
@@ -11,6 +13,8 @@ const { loginAction, loading } = useAuth()
 const username = ref('')
 const password = ref('')
 const errorMsg = ref('')
+// 6.9.25：注册入口由后端 registration-info 决定，前端不硬编码开关
+const registration = ref(registrationUiState(null))
 
 async function handleLogin() {
   errorMsg.value = ''
@@ -38,6 +42,15 @@ async function handleLogin() {
     errorMsg.value = (data && data.detail) || '登录失败，请检查用户名和密码'
   }
 }
+
+onMounted(async () => {
+  try {
+    registration.value = registrationUiState(await getRegistrationInfo())
+  } catch (e) {
+    // 配置接口不可用时保守回退为 closed，不显示注册入口
+    registration.value = registrationUiState(null)
+  }
+})
 </script>
 
 <template>
@@ -90,7 +103,12 @@ async function handleLogin() {
         </el-button>
       </el-form>
 
-      <div class="login-footnote">本系统不开放公开注册，账号由管理员统一创建。</div>
+      <div class="login-footnote">
+        <span>{{ registration.footnote }}</span>
+        <router-link v-if="registration.showRegisterLink" to="/register" class="register-link">
+          注册账号
+        </router-link>
+      </div>
     </div>
   </div>
 </template>
@@ -150,5 +168,11 @@ async function handleLogin() {
   text-align: center;
   font-size: 12px;
   color: #a8abb2;
+}
+.register-link {
+  display: inline-block;
+  margin-left: 8px;
+  color: #409eff;
+  text-decoration: none;
 }
 </style>

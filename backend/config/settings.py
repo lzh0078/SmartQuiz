@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -160,3 +161,16 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticatedOrReadOnly',
     ],
 }
+
+# 6.9.25 注册三档开关：closed / invite（默认）/ open。
+# invite 模式下 SMARTQUIZ_INVITE_CODE 缺失即视为 closed（见 auth_views.registration_config）。
+SMARTQUIZ_REGISTRATION_MODE = os.environ.get('SMARTQUIZ_REGISTRATION_MODE', 'invite')
+SMARTQUIZ_INVITE_CODE = os.environ.get('SMARTQUIZ_INVITE_CODE', '')
+
+# 6.9.25 导入上传全程在内存解析，绝不落临时文件：
+# 只用 MemoryFileUploadHandler；允许的内存上限略高于 5 MB 业务限制，
+# 让超限请求由我们的 API 返回可读 400，而不是 Django 抛 RequestDataTooBig。
+FILE_UPLOAD_HANDLERS = [
+    'django.core.files.uploadhandler.MemoryFileUploadHandler',
+]
+FILE_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024

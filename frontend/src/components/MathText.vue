@@ -93,18 +93,34 @@ const segments = computed(() => {
   display: inline;
   max-width: 100%;
   word-break: break-word;
+  /* 6.9.22：积分号/上下标的行盒高于普通文字，必须给足行高且不能被裁切 */
+  line-height: 1.9;
+  overflow: visible;
+  vertical-align: baseline;
 }
 
 .math-text--display {
   display: block;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: visible;
+}
+
+.math-seg {
+  display: inline-block;
+  line-height: 1.9;
+  overflow: visible;
+  vertical-align: middle;
+}
+
+.math-seg :deep(.katex) {
+  line-height: 1.9;
+  overflow: visible;
 }
 
 .math-seg :deep(.katex-display) {
   margin: 0.35em 0;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: visible;
   padding-bottom: 2px;
 }
 </style>

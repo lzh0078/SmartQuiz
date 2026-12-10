@@ -854,16 +854,27 @@ onUnmounted(() => {
 }
 .detail-option {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 4px 0;
+  /* 6.9.22：积分号上下标需要更高的行盒，4px/默认行高会与其他行重叠 */
+  padding: 6px 0;
+  min-height: 32px;
+  line-height: 1.9;
   word-break: break-word;
   overflow-wrap: anywhere;
+  overflow: visible;
+}
+
+.detail-option :deep(.math-text),
+.detail-option :deep(.katex) {
+  line-height: 1.9;
+  overflow: visible;
 }
 
 /* 选项里的公式不要带块级外边距，避免行高忽大忽小 */
 .detail-option :deep(.katex-display) {
   margin: 0;
+  overflow: visible;
 }
 </style>

@@ -6,8 +6,13 @@ from .auth_views import (
     CurrentUserView,
     LoginView,
     LogoutView,
+    RegisterView,
+    RegistrationInfoView,
 )
 from .views import (
+    ImportApplyView,
+    ImportDetailView,
+    ImportPreviewView,
     KnowledgePointListView,
     KnowledgePointViewSet,
     PaperAnswerView,
@@ -48,6 +53,13 @@ urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="auth-login"),
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/me/", CurrentUserView.as_view(), name="auth-me"),
+    # 6.9.25 自由注册（三档开关；前端 UI 读 registration-info）
+    path(
+        "auth/registration-info/",
+        RegistrationInfoView.as_view(),
+        name="auth-registration-info",
+    ),
+    path("auth/register/", RegisterView.as_view(), name="auth-register"),
     path("", include(router.urls)),
     path("subjects/", SubjectListView.as_view(), name="subject-list"),
     path(
@@ -79,4 +91,8 @@ urlpatterns = [
         QuestionReportListView.as_view(),
         name="question-report-list",
     ),
+    # 6.9.25 网页导入（仅管理员）
+    path("imports/preview/", ImportPreviewView.as_view(), name="import-preview"),
+    path("imports/<int:pk>/", ImportDetailView.as_view(), name="import-detail"),
+    path("imports/", ImportApplyView.as_view(), name="import-list"),
 ]

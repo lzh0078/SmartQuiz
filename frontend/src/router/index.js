@@ -10,6 +10,13 @@ const routes = [
     meta: { public: true },
   },
   {
+    // 6.9.25：注册页公开可见；是否真正开放由后端 registration-info 决定
+    path: '/register',
+    name: 'Register',
+    component: () => import('../views/RegisterView.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/',
     component: MainLayout,
     children: [

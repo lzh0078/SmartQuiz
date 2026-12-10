@@ -25,6 +25,36 @@ _WRITE_LOCK = threading.Lock()
 _MAX_BYTES = 5 * 1024 * 1024
 _TZ8 = timezone(timedelta(hours=8))
 
+# 6.9.25：注册/导入审计需要带少量上下文字段（用户名、模式、文件名、行数…）。
+# 只透传显式白名单字段，且键名命中敏感词或值疑似凭据时一律丢弃，
+# 绝不记录密码、完整邀请码、Cookie、Session、Token。
+_EXTRA_ALLOWED = frozenset({
+    "username", "mode", "reason", "filename", "rows", "result",
+    "batch_id", "subject", "detail",
+})
+_SENSITIVE_HINTS = (
+    "password", "passwd", "secret", "session", "cookie", "csrf",
+    "token", "invite", "credential", "authorization", "api_key",
+)
+_BASE_FIELDS = frozenset({"ts", "kind", "ip", "path", "status"})
+
+
+def _safe_extra(fields):
+    safe = {}
+    for key, value in fields.items():
+        if key in _BASE_FIELDS or key not in _EXTRA_ALLOWED:
+            continue
+        lowered = str(key).lower()
+        if any(hint in lowered for hint in _SENSITIVE_HINTS):
+            continue
+        # 数值字段原样保留（便于统计）；字符串截断并去掉控制字符，
+        # 防止日志注入/换行伪造记录。
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            text = str(value)
+            value = "".join(ch for ch in text if ch >= " " or ch in "\t")[:160]
+        safe[str(key)] = value
+    return safe
+
 
 def _log_path():
     configured = getattr(settings, "AUDIT_LOG_PATH", None)
@@ -50,6 +80,8 @@ def write_event(kind, **fields):
             "path": str(fields.get("path", "")),
             "status": fields.get("status", 0),
         }
+        # 附加字段走白名单；调用方即便误传 invite_code/password 也会被丢弃。
+        record.update(_safe_extra(fields))
         line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
         with _WRITE_LOCK:
             if path.is_file() and path.stat().st_size >= _MAX_BYTES:

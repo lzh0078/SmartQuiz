@@ -10,6 +10,8 @@
 | `POST` | `/api/auth/login/` | 匿名 | `{username, password}`；成功 200，失败 400 |
 | `POST` | `/api/auth/logout/` | 登录 | 清 session |
 | `GET` | `/api/auth/me/` | 登录 | 当前用户与权限 |
+| `GET` | `/api/auth/registration-info/` | 匿名 | `{mode, need_invite, need_approval}`，前端据此决定是否显示注册入口 |
+| `POST` | `/api/auth/register/` | 匿名 | `{username, password, invite_code?}`；`invite` 模式校验邀请码，`open` 模式建号后 `is_active=False` 待管理员启用 |
 
 ## 题库
 
@@ -33,6 +35,18 @@
 | `GET` | `/api/papers/{id}/` | 登录 | 卷面（题干 + 选项，**不含答案**） |
 | `GET` | `/api/papers/{id}/answers/` | 登录 | 解锁前返回 `locked`；解锁后返回答案与解析 |
 | `POST` | `/api/papers/{id}/submit/` | 登录 | 提交作答 |
+
+## 导入（仅管理员）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/api/imports/preview/` | 上传文件 + `subject`，**只校验不写库**，返回 `total/ok/duplicate/invalid/errors[]` |
+| `POST` | `/api/imports/` | 正式导入，必须带 `confirm=true`；返回 `success/duplicate/failed/batch_id` |
+| `GET` | `/api/imports/` | 批次列表（分页） |
+| `GET` | `/api/imports/{id}/` | 批次详情 + 逐行失败原因 |
+
+限制：≤5 MB、≤2000 行、UTF-8、`.jsonl`/`.json`/`.csv`，且文件内 `subject` 必须与请求参数一致。
+上传在内存中解析，不写临时文件。
 
 ## 元数据
 

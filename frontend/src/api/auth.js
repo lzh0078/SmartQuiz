@@ -29,3 +29,23 @@ export function logout() {
 export function getMe() {
   return request.get('/auth/me/')
 }
+
+/**
+ * 注册相关信息（6.9.25）：{ mode, need_invite, need_approval }。
+ * 前端不自行判断注册开关，一律以此接口为准；接口不返回邀请码。
+ */
+export function getRegistrationInfo() {
+  return request.get('/auth/registration-info/')
+}
+
+/**
+ * 用户注册（匿名可访问，仍需 CSRF）。
+ * 返回 { code: 'REGISTER_OK', user: { id, username } }。
+ */
+export function register(username, password, inviteCode) {
+  const body = { username, password }
+  if (inviteCode !== undefined && inviteCode !== null && inviteCode !== '') {
+    body.invite_code = inviteCode
+  }
+  return request.post('/auth/register/', body)
+}
