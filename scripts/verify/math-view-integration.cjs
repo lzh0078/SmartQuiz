@@ -1,10 +1,8 @@
 // 6.9.11-D 真实页面接入验证：题库列表/详情、每日试卷列表/弹窗、答案与解析
 const assert = require('assert')
 const fs = require('fs')
-const { chromium } = require('playwright')
-const path = require('path')
-const ROOT = path.resolve(__dirname, '../..')
-const OUT = path.join(ROOT, '_work')
+const { chromium } = require('C:/Users/29804/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright')
+const OUT = 'D:/project_AI/SmartQuiz/_work/6.9.11'
 const BASE = 'http://127.0.0.1:5173'
 const results = []
 const CASES = 'f(x)=\\begin{cases}-1,&x<-2\\\\0,&-2\\le x<2\\\\1,&x\\ge2\\end{cases}'
