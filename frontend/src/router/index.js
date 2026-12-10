@@ -32,13 +32,6 @@ const routes = [
         meta: { requiresAuth: true },
       },
       {
-        // 6.9.26 错题本（登录用户可见）
-        path: 'wrong-book',
-        name: 'WrongBook',
-        component: () => import('../views/WrongBookView.vue'),
-        meta: { requiresAuth: true },
-      },
-      {
         path: 'questions',
         name: 'QuestionBank',
         component: () => import('../views/QuestionBankView.vue'),

@@ -415,24 +415,13 @@ def build_question_snapshot(question):
 
 
 class DailyPaper(models.Model):
-    """每日试卷（每个学科每天一份；历史无学科卷以 subject=NULL 保留）。
-
-    6.9.26：新增 source 区分日常卷(daily)/重练卷(retest)。
-      - 唯一约束只约束 source=daily，重练卷同一天允许多份；
-      - retest 卷用 owner 记录归属用户，用于「当日未提交即复用」幂等。
-    """
+    """每日试卷（每个学科每天一份；历史无学科卷以 subject=NULL 保留）。"""
 
     STATUS_READY = "ready"
     STATUS_FAILED = "failed"
     STATUS_CHOICES = [
         (STATUS_READY, "已生成"),
         (STATUS_FAILED, "生成失败"),
-    ]
-    SOURCE_DAILY = "daily"
-    SOURCE_RETEST = "retest"
-    SOURCE_CHOICES = [
-        (SOURCE_DAILY, "日常卷"),
-        (SOURCE_RETEST, "重练卷"),
     ]
 
     paper_date = models.DateField("试卷日期")
@@ -456,19 +445,6 @@ class DailyPaper(models.Model):
     question_count = models.PositiveSmallIntegerField("题目数量", default=0)
     # 抽题报告快照（各难度候选数/复用数/提示语），便于审计与前端展示。
     selection_report = models.JSONField("抽题报告", default=dict, blank=True)
-    # 6.9.26：日常卷 daily / 重练卷 retest，默认 daily 保证历史语义不变。
-    source = models.CharField(
-        "试卷来源", max_length=10, choices=SOURCE_CHOICES, default=SOURCE_DAILY
-    )
-    # 重练卷归属用户（仅 retest 使用；日常卷为 NULL）。删除用户时保留卷内容快照。
-    owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="retest_papers",
-        verbose_name="重练卷归属用户",
-    )
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)
 
@@ -477,16 +453,15 @@ class DailyPaper(models.Model):
         verbose_name_plural = "每日试卷"
         ordering = ["-paper_date"]
         constraints = [
-            # 只约束日常卷：condition 叠加 source=daily，重练卷同一天可多份。
             models.UniqueConstraint(
                 fields=["paper_date", "subject"],
                 name="uniq_paper_date_subject",
-                condition=Q(subject__isnull=False, source="daily"),
+                condition=Q(subject__isnull=False),
             ),
             models.UniqueConstraint(
                 fields=["paper_date"],
                 name="uniq_paper_date_legacy",
-                condition=Q(subject__isnull=True, source="daily"),
+                condition=Q(subject__isnull=True),
             ),
         ]
 
@@ -643,61 +618,3 @@ class QuestionReport(models.Model):
 
     def __str__(self):
         return f"题目{self.question_id} 报错（{self.get_reason_type_display()}）"
-
-
-class WrongQuestion(models.Model):
-    """错题池（6.9.26）：按用户维度沉淀答错的题目。
-
-    - 进入条件：任意一次提交被判为答错（AnswerRecord.is_correct=False）。
-    - 同一 (user, question) 只保留一条：答错次数累加、最近答错时间刷新。
-    - 连续答对 MASTERED_STREAK 次后写 mastered_at（软删除标记，不物理删除，
-      列表默认只展示未掌握；已掌握仍保留便于回顾）。
-    - 已掌握后再答错：correct_streak 归零、mastered_at 清空、重新进入未掌握列表。
-    - knowledge_points 不冗余存储：聚合时直接读 question.knowledge_points，
-      快照字段只保存题目当时内容（保证历史展示不受题库改动影响）。
-    """
-
-    MASTERED_STREAK = 2
-
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="wrong_questions",
-        verbose_name="所属用户",
-    )
-    question = models.ForeignKey(
-        Question,
-        on_delete=models.PROTECT,
-        related_name="wrong_entries",
-        verbose_name="关联题目",
-    )
-    wrong_count = models.PositiveIntegerField("答错次数", default=0)
-    last_wrong_at = models.DateTimeField("最近答错时间")
-    correct_streak = models.PositiveIntegerField("连续答对次数", default=0)
-    mastered_at = models.DateTimeField(
-        "已掌握时间", null=True, blank=True, db_index=True
-    )
-    # 最近一次答错时的题目快照：content / answer / explanation / options /
-    # knowledge_points / question_type，避免题库后续修改影响历史回顾。
-    snapshot = models.JSONField("题目快照", default=dict)
-    # 用户当时作答：来自最近一次答错的 AnswerRecord.answer。
-    last_wrong_answer = models.JSONField("当时作答", default=dict)
-    created_at = models.DateTimeField("创建时间", auto_now_add=True)
-    updated_at = models.DateTimeField("更新时间", auto_now=True)
-
-    class Meta:
-        verbose_name = "错题"
-        verbose_name_plural = "错题"
-        ordering = ["-last_wrong_at"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "question"], name="uniq_wrong_per_user_question"
-            )
-        ]
-
-    @property
-    def is_mastered(self):
-        return self.mastered_at is not None
-
-    def __str__(self):
-        return f"用户{self.user_id} 错题{self.question_id}（错{self.wrong_count}次）"

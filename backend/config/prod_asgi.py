@@ -5,8 +5,7 @@ instead of silently degrading:
 
 - ``DJANGO_SETTINGS_MODULE`` must be exactly ``config.settings_prod``;
 - ``DEBUG`` must be ``False``;
-- the SQLite file must live under ``SMARTQUIZ_ROOT`` (guards against pointing a
-  production process at a scratch database).
+- the SQLite file must live under ``SMARTQUIZ_ROOT``.
 
 ``SMARTQUIZ_ROOT`` defaults to the repository root (two levels above this file).
 """
@@ -16,9 +15,7 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get('SMARTQUIZ_ROOT', Path(__file__).resolve().parents[2])).resolve()
 EXPECTED_SETTINGS = 'config.settings_prod'
-EXPECTED_DB = ROOT / 'data' / 'db.sqlite3'
 
-# --- assertions before any Django import ---
 _mod = os.environ.get('DJANGO_SETTINGS_MODULE')
 if _mod != EXPECTED_SETTINGS:
     sys.stderr.write('BLOCKED unexpected DJANGO_SETTINGS_MODULE: %r\n' % _mod)

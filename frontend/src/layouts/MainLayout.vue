@@ -10,7 +10,6 @@ const router = useRouter()
 const mobileNavItems = [
   { title: '首页', path: '/' },
   { title: '每日试卷', path: '/daily-paper' },
-  { title: '错题本', path: '/wrong-book' },
 ]
 
 function navigate(path) {
