@@ -8,6 +8,11 @@
   - subject 给定时只取该学科 approved 题，近 30 天去重也只看该学科；
   - 门槛：该学科可用 approved < 20 时跳过，不生成半张卷。
 
+6.9.27：仅 subject.name == "数学" 的日常卷改走主题模式
+  - 6 个固定主题槽 + 4 道附加题（共 10 题），主题顺序固定；
+  - 数学门槛为 10 题，C 语言及其余学科仍是 6/10/4=20 题；
+  - 重练卷、答题/提交/解锁、DailyPaperSerializer 字段一律不变。
+
 关于 SQLite 并发：
     这里用 transaction.atomic + (paper_date, subject) 部分唯一约束保证
     「同一进程内」以及「能观察到唯一约束冲突」的场景下不会产生两份试卷。
@@ -23,6 +28,12 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from .math_paper_selection import (
+    MATH_SUBJECT_NAME,
+    MathTopicConfigError,
+    load_math_topic_config,
+    select_math_paper_questions,
+)
 from .paper_selection import (
     RECENT_DAYS,
     TOTAL_TARGET,
@@ -117,6 +128,58 @@ def _candidate_queryset(subject=None):
     return queryset.order_by("id")
 
 
+def _is_math_subject(subject):
+    """是否启用 6.9.27 数学主题出卷模式（按学科名识别，非硬编码 ID）。"""
+    return subject is not None and subject.name == MATH_SUBJECT_NAME
+
+
+def _minimum_candidates(subject):
+    """出卷门槛：数学按配置 total_slots，其余学科保持 20。"""
+    if _is_math_subject(subject):
+        return load_math_topic_config()["total_slots"]
+    return TOTAL_TARGET
+
+
+def _math_candidates(subject):
+    """构造数学主题算法所需题源：知识点以「名称」传入，不带 ID。"""
+    return [
+        {
+            "id": question.pk,
+            "content": question.content,
+            "question_type": question.question_type,
+            "difficulty": question.difficulty,
+            "knowledge_points": [
+                point.name for point in question.knowledge_points.all()
+            ],
+        }
+        for question in _candidate_queryset(subject).prefetch_related(
+            "knowledge_points"
+        )
+    ]
+
+
+def _paper_report(result, subject):
+    """把选题结果收敛为落库 selection_report；数学额外保留可追溯明细。"""
+    if _is_math_subject(subject):
+        report = dict(result["selection_report"])
+        report.update(
+            {
+                "ok": result["ok"],
+                "total_selected": result["total_selected"],
+                "total_missing": result["total_missing"],
+                "total_reused": result["total_reused"],
+                "message": result["message"],
+                "by_difficulty": result.get("by_difficulty", {}),
+            }
+        )
+        return report
+    return {
+        key: value
+        for key, value in result.items()
+        if key in _PAPER_REPORT_KEYS
+    }
+
+
 def _fill_paper_items(paper, question_ids, questions):
     """把已选题目写成 PaperQuestion + 统一设置 30 分钟锁窗。
 
@@ -149,12 +212,16 @@ def _subject_result(subject, target_date, cutoff_date, paper):
         _candidate_queryset(subject).values("id", "difficulty")
     )
     used_ids = _recent_used_ids(target_date, cutoff_date, subject)
-    dry = select_paper_questions(candidates, used_ids, rng=random.Random(0))
-
-    if len(candidates) < TOTAL_TARGET:
-        reason = (
-            "approved 题数 %d < %d" % (len(candidates), TOTAL_TARGET)
+    minimum = _minimum_candidates(subject)
+    if _is_math_subject(subject):
+        dry = select_math_paper_questions(
+            _math_candidates(subject), used_ids, rng=random.Random(0)
         )
+    else:
+        dry = select_paper_questions(candidates, used_ids, rng=random.Random(0))
+
+    if len(candidates) < minimum:
+        reason = "approved 题数 %d < %d" % (len(candidates), minimum)
     elif not dry["ok"]:
         reason = dry["message"]
     else:
@@ -164,7 +231,7 @@ def _subject_result(subject, target_date, cutoff_date, paper):
         "subject_id": subject.pk,
         "subject_name": subject.name,
         "available": len(candidates),
-        "can_generate": len(candidates) >= TOTAL_TARGET and dry["ok"],
+        "can_generate": len(candidates) >= minimum and dry["ok"],
         "has_paper": paper is not None,
         "paper_id": paper.pk if paper else None,
         "reason": reason,
@@ -257,7 +324,12 @@ def get_or_create_daily_paper(target_date=None, subject=None, rng=None):
     )
     used_ids = _recent_used_ids(target_date, cutoff_date, subject)
 
-    result = select_paper_questions(candidates, used_ids, rng=rng)
+    if _is_math_subject(subject):
+        result = select_math_paper_questions(
+            _math_candidates(subject), used_ids, rng=rng
+        )
+    else:
+        result = select_paper_questions(candidates, used_ids, rng=rng)
     if not result["ok"]:
         # 失败不落库：没有创建 DailyPaper，自然没有半份试卷。
         raise PaperGenerationError(result["message"], report=result)
@@ -293,11 +365,7 @@ def get_or_create_daily_paper(target_date=None, subject=None, rng=None):
                 source=DailyPaper.SOURCE_DAILY,
                 owner=None,
                 question_count=len(question_ids),
-                selection_report={
-                    key: value
-                    for key, value in result.items()
-                    if key in _PAPER_REPORT_KEYS
-                },
+                selection_report=_paper_report(result, subject),
             )
             _fill_paper_items(paper, question_ids, questions)
             return paper, True
@@ -342,10 +410,11 @@ def generate_all_subjects(target_date=None, rng=None):
             continue
 
         available = _candidate_queryset(subject).count()
-        if available < TOTAL_TARGET:
+        minimum = _minimum_candidates(subject)
+        if available < minimum:
             entry["reason"] = "approved 题数 %d < %d，跳过" % (
                 available,
-                TOTAL_TARGET,
+                minimum,
             )
             results.append(entry)
             continue
@@ -358,6 +427,9 @@ def generate_all_subjects(target_date=None, rng=None):
             entry["reason"] = exc.message
             results.append(entry)
             continue
+        except MathTopicConfigError:
+            # 主题配置是全局硬依赖：缺失/非法时直接报错，不静默回退旧逻辑。
+            raise
         except Exception as exc:  # 单科异常不影响其他学科
             entry.update(status="failed", reason=str(exc))
             results.append(entry)

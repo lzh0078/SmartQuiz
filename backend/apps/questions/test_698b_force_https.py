@@ -16,8 +16,8 @@ from django.test import Client, RequestFactory, TestCase, override_settings
 
 from .proxy_scheme import PublicHttpsSchemeMiddleware
 
-PUBLIC_HOST = "quiz.example.com"
-LAN_HOST = "192.168.1.10:8443"
+PUBLIC_HOST = "smartquiz.gutongzexin.top"
+LAN_HOST = "192.168.1.200:8443"
 EVIL = "https://evil.example.com"
 
 
