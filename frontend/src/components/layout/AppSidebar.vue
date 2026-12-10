@@ -10,6 +10,7 @@ const { isAdmin } = useAuth()
 const baseMenuItems = [
   { title: '首页', path: '/', icon: 'House' },
   { title: '每日试卷', path: '/daily-paper', icon: 'Document' },
+  { title: '错题本', path: '/wrong-book', icon: 'Tickets' },
 ]
 
 const adminMenuItems = [

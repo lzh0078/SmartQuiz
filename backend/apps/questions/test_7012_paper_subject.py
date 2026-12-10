@@ -270,7 +270,9 @@ class MigrationLegacyTests(TransactionTestCase):
             executor.migrate([("questions", "0010_dailypaper_subject")])
         finally:
             executor.loader.build_graph()
-            executor.migrate([("questions", "0010_dailypaper_subject")])
+            # 6.9.26：恢复到最新迁移（而非写死 0010），否则数据库停在旧状态、
+            # 缺少后续新增列（source/owner），ORM 查询会报 no such column。
+            executor.migrate(executor.loader.graph.leaf_nodes("questions"))
         papers = list(DailyPaper.objects.filter(
             paper_date__in=(target, target + timedelta(days=1))
         ).order_by("paper_date"))
