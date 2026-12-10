@@ -1,0 +1,355 @@
+"""每日试卷生成服务。
+
+集中实现：幂等（同日同学科唯一）、近 30 天防重复抽题（按学科隔离）、
+题目快照、事务原子写入。业务逻辑与 HTTP 层解耦，便于独立测试与管理命令复用。
+
+6.9.12：每个学科每天各出一份独立试卷。
+  - subject=None 时保留旧行为（全库抽题 / 当日任意卷），兼容历史卷与既有调用；
+  - subject 给定时只取该学科 approved 题，近 30 天去重也只看该学科；
+  - 门槛：该学科可用 approved < 20 时跳过，不生成半张卷。
+
+关于 SQLite 并发：
+    这里用 transaction.atomic + (paper_date, subject) 部分唯一约束保证
+    「同一进程内」以及「能观察到唯一约束冲突」的场景下不会产生两份试卷。
+    SQLite 的写锁是数据库级的，多进程并发写仍可能出现 database is locked；
+    本服务捕获 IntegrityError 后回读已有试卷，保证重复执行安全，
+    但不宣称已解决真实多进程高并发写问题（该问题需引入外部锁/队列，
+    按既定技术决策 V1.0 不引入 Celery/Redis）。
+"""
+
+import random
+from datetime import timedelta
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from .paper_selection import (
+    RECENT_DAYS,
+    TOTAL_TARGET,
+    recent_cutoff_date,
+    select_paper_questions,
+)
+from .models import (
+    DailyPaper,
+    PaperQuestion,
+    Question,
+    Subject,
+    build_question_snapshot,
+)
+
+
+class PaperGenerationError(Exception):
+    """试卷无法生成（题库不足等），携带结构化报告。"""
+
+    def __init__(self, message, report=None, code="INSUFFICIENT_QUESTIONS"):
+        self.message = message
+        self.report = report or {}
+        self.code = code
+        super().__init__(message)
+
+
+class AlreadyGenerated(Exception):
+    """当日已有正式试卷，重复执行是安全的空操作。"""
+
+    def __init__(self, paper):
+        self.paper = paper
+        super().__init__("该日期已存在正式试卷（ID=%s）" % paper.pk)
+
+
+def _local_date(value):
+    """把传入日期归一化为 date；None 时取 Asia/Shanghai 当日。"""
+    if value is None:
+        return timezone.localdate()
+    return value
+
+
+def _paper_queryset(target_date, subject=None):
+    """指定日期的试卷集合；subject=None 保持旧语义（该日任意一份）。"""
+    queryset = DailyPaper.objects.filter(paper_date=target_date)
+    if subject is None:
+        return queryset
+    return queryset.filter(subject=subject)
+
+
+def _recent_used_ids(target_date, cutoff_date, subject=None):
+    """查询 [cutoff_date, target_date) 范围内已被使用的题目 ID。
+
+    不含 target_date 当天：当天若有试卷会被幂等检查拦截，不会走到这里。
+    6.9.12：给定 subject 时只统计该学科的卷，不同学科不互相占用去重额度。
+    """
+    queryset = PaperQuestion.objects.filter(
+        paper__paper_date__gte=cutoff_date,
+        paper__paper_date__lt=target_date,
+    )
+    if subject is not None:
+        queryset = queryset.filter(paper__subject=subject)
+    return set(queryset.values_list("question_id", flat=True))
+
+
+def _candidate_queryset(subject=None):
+    """参与抽题的候选题：必须同时满足「已发布」且「审核通过」。
+
+    6.9.2-E：新增独立审核状态隔离。status=published 仅代表发布态，
+    只有 review_status=approved 才允许进入正式抽题候选；审核状态为空
+    或异常值一律不会被匹配，天然满足「异常状态不得参与」的要求。
+    6.9.12：给定 subject 时只取该学科题目。
+    """
+    queryset = Question.objects.filter(
+        status="published", review_status="approved"
+    )
+    if subject is not None:
+        queryset = queryset.filter(subject=subject)
+    return queryset.order_by("id")
+
+
+def _subject_result(subject, target_date, cutoff_date, paper):
+    """单学科的只读生成状态（供状态接口与批量生成前检查复用）。"""
+    candidates = list(
+        _candidate_queryset(subject).values("id", "difficulty")
+    )
+    used_ids = _recent_used_ids(target_date, cutoff_date, subject)
+    dry = select_paper_questions(candidates, used_ids, rng=random.Random(0))
+
+    if len(candidates) < TOTAL_TARGET:
+        reason = (
+            "approved 题数 %d < %d" % (len(candidates), TOTAL_TARGET)
+        )
+    elif not dry["ok"]:
+        reason = dry["message"]
+    else:
+        reason = ""
+
+    return {
+        "subject_id": subject.pk,
+        "subject_name": subject.name,
+        "available": len(candidates),
+        "can_generate": len(candidates) >= TOTAL_TARGET and dry["ok"],
+        "has_paper": paper is not None,
+        "paper_id": paper.pk if paper else None,
+        "reason": reason,
+        # 下列字段沿用旧 status 的 by_difficulty 口径，便于前端复用展示
+        "by_difficulty": dry.get("by_difficulty", {}),
+    }
+
+
+def get_generation_status_by_subject(target_date=None):
+    """按学科返回当日可用题数 / 是否可出卷 / 已有卷 ID（只读）。
+
+    返回列表按学科 ID 升序；没有任何学科时返回空列表。
+    """
+    target_date = _local_date(target_date)
+    cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
+    results = []
+    for subject in Subject.objects.all().order_by("id"):
+        paper = DailyPaper.objects.filter(
+            paper_date=target_date, subject=subject
+        ).first()
+        results.append(
+            _subject_result(subject, target_date, cutoff_date, paper)
+        )
+    return results
+
+
+def get_generation_status(target_date=None):
+    """返回指定日期的生成状态与题库可用量（只读，不写库）。
+
+    顶层字段保持旧契约（has_paper / paper_id / by_difficulty /
+    total_available / can_generate / message / paper_date 一个不少），
+    只新增 subjects 数组（按学科明细）。
+    """
+    target_date = _local_date(target_date)
+    existing = _paper_queryset(target_date).first()
+    cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
+
+    candidates = list(_candidate_queryset().values("id", "difficulty"))
+    used_ids = _recent_used_ids(target_date, cutoff_date)
+
+    by_difficulty = {}
+    total_available = 0
+    for difficulty in (1, 2, 3):
+        pool = [c for c in candidates if c["difficulty"] == difficulty]
+        fresh = [c for c in pool if c["id"] not in used_ids]
+        history = [c for c in pool if c["id"] in used_ids]
+        by_difficulty[str(difficulty)] = {
+            "available": len(pool),
+            "fresh_candidates": len(fresh),
+            "history_candidates": len(history),
+        }
+        total_available += len(pool)
+
+    # 用充足随机源做一次干跑，复用同一套算法判定是否可生成。
+    dry = select_paper_questions(candidates, used_ids, rng=random.Random(0))
+    return {
+        "paper_date": target_date.isoformat(),
+        "has_paper": existing is not None,
+        "paper_id": existing.pk if existing else None,
+        "by_difficulty": by_difficulty,
+        "total_available": total_available,
+        "can_generate": dry["ok"],
+        "message": dry["message"],
+        "subjects": get_generation_status_by_subject(target_date),
+    }
+
+
+def get_or_create_daily_paper(target_date=None, subject=None, rng=None):
+    """生成指定日期的正式试卷（幂等）。
+
+    返回 (paper, created)。
+      - created=True：本次生成；
+      - created=False：当日已有试卷，直接返回，不重复插入题目。
+
+    subject=None 时保持旧行为（全库抽题 / 当日任意卷）；
+    subject 给定时只生成该学科试卷，题目不跨学科。
+    题库不足时抛出 PaperGenerationError，且不留下任何半份试卷
+    （在事务内先算完选题，成功才创建 DailyPaper 与 PaperQuestion）。
+    """
+    target_date = _local_date(target_date)
+
+    # 幂等快路径：已存在直接返回，不进入抽题。
+    existing = _paper_queryset(target_date, subject).first()
+    if existing is not None:
+        return existing, False
+
+    cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
+    candidates = list(
+        _candidate_queryset(subject).values("id", "difficulty")
+    )
+    used_ids = _recent_used_ids(target_date, cutoff_date, subject)
+
+    result = select_paper_questions(candidates, used_ids, rng=rng)
+    if not result["ok"]:
+        # 失败不落库：没有创建 DailyPaper，自然没有半份试卷。
+        raise PaperGenerationError(result["message"], report=result)
+
+    # 预加载题目对象与快照，事务外完成只读工作，缩短写锁持有时间。
+    question_ids = result["selected_ids"]
+    questions = {
+        q.pk: q
+        for q in _candidate_queryset(subject).filter(pk__in=question_ids)
+        .prefetch_related("options", "knowledge_points")
+    }
+    missing = [qid for qid in question_ids if qid not in questions]
+    if missing:
+        # 题库在抽题后被改动（禁用/删除），本次生成作废，不留半份试卷。
+        raise PaperGenerationError(
+            "题库在生成过程中发生变化，以下题目已不可用：%s"
+            % "、".join(str(qid) for qid in missing),
+            report=result,
+            code="QUESTIONS_CHANGED",
+        )
+
+    snapshots = {
+        qid: build_question_snapshot(questions[qid]) for qid in question_ids
+    }
+    try:
+        with transaction.atomic():
+            # 事务内再次检查，抵御检查与写入之间的并发创建。
+            if _paper_queryset(target_date, subject).exists():
+                existing = _paper_queryset(target_date, subject).first()
+                return existing, False
+
+            paper = DailyPaper.objects.create(
+                paper_date=target_date,
+                subject=subject,
+                status=DailyPaper.STATUS_READY,
+                question_count=len(question_ids),
+                selection_report={
+                    key: value
+                    for key, value in result.items()
+                    if key in (
+                        "ok",
+                        "total_selected",
+                        "total_missing",
+                        "total_reused",
+                        "message",
+                        "by_difficulty",
+                    )
+                },
+            )
+            PaperQuestion.objects.bulk_create(
+                [
+                    PaperQuestion(
+                        paper=paper,
+                        question=questions[qid],
+                        order=index,
+                        difficulty=snapshots[qid]["difficulty"],
+                        snapshot=snapshots[qid],
+                    )
+                    for index, qid in enumerate(question_ids)
+                ]
+            )
+            # 严格以「实际写入的」generated_at 为基准 +30 分钟，
+            # 避免 auto_now_add 与手动 now() 的微秒差。
+            paper.answer_unlock_at = paper.generated_at + timedelta(minutes=30)
+            paper.save(update_fields=["answer_unlock_at"])
+            return paper, True
+    except IntegrityError:
+        # 唯一约束兜底：并发下另一进程已创建，回读并作为「已存在」返回。
+        existing = _paper_queryset(target_date, subject).first()
+        if existing is not None:
+            return existing, False
+        raise
+
+
+def generate_all_subjects(target_date=None, rng=None):
+    """遍历所有学科逐科出卷，返回每科结构化结果。
+
+    单科失败/题量不足不影响其他学科；不抛异常（异常在条目内记录为 failed）。
+    返回值形如：
+      {subject_id, subject_name, status, paper_id, question_count, reason}
+    其中 status 为 created / existing / skipped / failed。
+    """
+    target_date = _local_date(target_date)
+    results = []
+    for subject in Subject.objects.all().order_by("id"):
+        entry = {
+            "subject_id": subject.pk,
+            "subject_name": subject.name,
+            "status": "skipped",
+            "paper_id": None,
+            "question_count": 0,
+            "reason": "",
+        }
+        existing = DailyPaper.objects.filter(
+            paper_date=target_date, subject=subject
+        ).first()
+        if existing is not None:
+            entry.update(
+                status="existing",
+                paper_id=existing.pk,
+                question_count=existing.question_count,
+                reason="当日已有试卷，未重复生成",
+            )
+            results.append(entry)
+            continue
+
+        available = _candidate_queryset(subject).count()
+        if available < TOTAL_TARGET:
+            entry["reason"] = "approved 题数 %d < %d，跳过" % (
+                available,
+                TOTAL_TARGET,
+            )
+            results.append(entry)
+            continue
+
+        try:
+            paper, created = get_or_create_daily_paper(
+                target_date=target_date, subject=subject, rng=rng
+            )
+        except PaperGenerationError as exc:
+            entry["reason"] = exc.message
+            results.append(entry)
+            continue
+        except Exception as exc:  # 单科异常不影响其他学科
+            entry.update(status="failed", reason=str(exc))
+            results.append(entry)
+            continue
+
+        entry.update(
+            status="created" if created else "existing",
+            paper_id=paper.pk,
+            question_count=paper.question_count,
+            reason="" if created else "当日已有试卷，未重复生成",
+        )
+        results.append(entry)
+    return results

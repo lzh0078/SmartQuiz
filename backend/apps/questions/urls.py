@@ -1,0 +1,82 @@
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from .auth_views import (
+    CsrfInitView,
+    CurrentUserView,
+    LoginView,
+    LogoutView,
+)
+from .views import (
+    KnowledgePointListView,
+    KnowledgePointViewSet,
+    PaperAnswerView,
+    PaperDetailView,
+    PaperGenerateView,
+    PaperListView,
+    PaperStatusView,
+    PaperSubmitView,
+    QuestionReportDetailView,
+    QuestionReportListView,
+    QuestionReportSubmitView,
+    QuestionViewSet,
+    SubjectListView,
+    SubjectViewSet,
+    TodayPaperView,
+)
+
+router = DefaultRouter()
+router.register(
+    r"questions",
+    QuestionViewSet,
+    basename="question",
+)
+router.register(
+    r"subjects",
+    SubjectViewSet,
+    basename="subject",
+)
+router.register(
+    r"knowledge-points",
+    KnowledgePointViewSet,
+    basename="knowledgepoint",
+)
+
+urlpatterns = [
+    # 6.9.3-B 正式登录入口（Session + CSRF）
+    path("auth/csrf/", CsrfInitView.as_view(), name="auth-csrf"),
+    path("auth/login/", LoginView.as_view(), name="auth-login"),
+    path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
+    path("auth/me/", CurrentUserView.as_view(), name="auth-me"),
+    path("", include(router.urls)),
+    path("subjects/", SubjectListView.as_view(), name="subject-list"),
+    path(
+        "knowledge-points/",
+        KnowledgePointListView.as_view(),
+        name="knowledge-point-list",
+    ),
+    # 6.9 每日试卷
+    path("papers/status/", PaperStatusView.as_view(), name="paper-status"),
+    path("papers/generate/", PaperGenerateView.as_view(), name="paper-generate"),
+    path("papers/today/", TodayPaperView.as_view(), name="paper-today"),
+    path("papers/<int:pk>/answers/", PaperAnswerView.as_view(), name="paper-answers"),
+    path("papers/<int:pk>/submit/", PaperSubmitView.as_view(), name="paper-submit"),
+    path("papers/<int:pk>/", PaperDetailView.as_view(), name="paper-detail"),
+    path("papers/", PaperListView.as_view(), name="paper-list"),
+    # 6.9.18 题目报错反馈
+    path(
+        "questions/<int:pk>/report/",
+        QuestionReportSubmitView.as_view(),
+        name="question-report-submit",
+    ),
+    path(
+        "question-reports/<int:pk>/",
+        QuestionReportDetailView.as_view(),
+        name="question-report-detail",
+    ),
+    path(
+        "question-reports/",
+        QuestionReportListView.as_view(),
+        name="question-report-list",
+    ),
+]

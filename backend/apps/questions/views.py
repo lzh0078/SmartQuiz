@@ -1,0 +1,709 @@
+from datetime import date as date_type
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework import serializers, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.generics import ListAPIView, RetrieveAPIView, RetrieveUpdateAPIView
+from rest_framework.permissions import IsAdminUser, IsAuthenticated, IsAuthenticatedOrReadOnly
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import AnswerRecord, DailyPaper, KnowledgePoint, Question, QuestionReport, Subject
+from .auth_views import SessionAuthentication401
+from .answer_service import grade_answer
+from .services import (
+    ResourceInUseError,
+    check_knowledge_point_deletable,
+    check_subject_deletable,
+)
+from .paper_service import (
+    AlreadyGenerated,
+    PaperGenerationError,
+    generate_all_subjects,
+    get_generation_status,
+    get_or_create_daily_paper,
+)
+from .serializers import (
+    DailyPaperListSerializer,
+    DailyPaperSerializer,
+    KnowledgePointSerializer,
+    QuestionPublicSerializer,
+    QuestionReportSerializer,
+    QuestionReportStatusSerializer,
+    QuestionSerializer,
+    SubjectSerializer,
+)
+
+
+def _parse_date(value):
+    """解析 'YYYY-MM-DD'；非法值抛 DRF ValidationError。"""
+    if not value:
+        return None
+    try:
+        return date_type.fromisoformat(value)
+    except (ValueError, TypeError):
+        raise ValidationError({"date": "日期格式应为 YYYY-MM-DD"})
+
+
+class SubjectListSerializer(serializers.ModelSerializer):
+    """学科只读序列化器。"""
+
+    class Meta:
+        model = Subject
+        fields = (
+            "id",
+            "name",
+            "description",
+            "is_active",
+            "created_at",
+        )
+
+
+class KnowledgePointListSerializer(serializers.ModelSerializer):
+    """知识点只读序列化器。"""
+
+    class Meta:
+        model = KnowledgePoint
+        fields = (
+            "id",
+            "subject",
+            "name",
+            "parent",
+            "created_at",
+        )
+
+
+class SubjectListView(ListAPIView):
+    """获取学科列表。"""
+
+    serializer_class = SubjectListSerializer
+    queryset = Subject.objects.all().order_by("id")
+
+
+class KnowledgePointListView(ListAPIView):
+    """获取知识点列表，支持 ?subject=<id> 按学科过滤。"""
+
+    serializer_class = KnowledgePointListSerializer
+
+    def get_queryset(self):
+        queryset = KnowledgePoint.objects.all().order_by("id")
+        subject_id = self.request.query_params.get("subject")
+        if subject_id and subject_id.isdigit():
+            queryset = queryset.filter(subject_id=int(subject_id))
+        return queryset
+
+
+class QuestionViewSet(viewsets.ModelViewSet):
+    """题目 CRUD。
+
+    6.9.2-E 安全边界（6.9.6 收紧）：
+      - 读：**需登录**；非管理员只拿到脱敏序列化（无答案/解析/审核态）；
+        此前 IsAuthenticatedOrReadOnly 让整个题库对匿名（现已公网可达）可读，已改为 IsAuthenticated；
+        管理员（is_staff）拿到完整字段，便于题库管理。
+      - 写：仅管理员可增删改，防止普通登录用户绕过审核流程直接改状态/答案。
+      - review_status 在序列化器中设为只读，任何 API 写都无法直接置为 approved；
+        审核必须通过 review 动作（管理员专用）完成，留下明确入口。
+      - 支持 ?review_status=xxx 过滤，便于待复核题查询。
+    """
+
+    serializer_class = QuestionSerializer
+    # 6.9.6：公网暴露治理——匿名不得列出题库
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = (
+            Question.objects.all()
+            .select_related("subject")
+            .prefetch_related("options", "knowledge_points")
+            .order_by("-created_at")
+        )
+        review_status = self.request.query_params.get("review_status")
+        if review_status in dict(Question.REVIEW_CHOICES):
+            queryset = queryset.filter(review_status=review_status)
+        return queryset
+
+    def get_serializer_class(self):
+        user = getattr(self.request, "user", None)
+        if user is not None and user.is_authenticated and user.is_staff:
+            return QuestionSerializer
+        return QuestionPublicSerializer
+
+    def get_permissions(self):
+        # 写操作（create/update/partial_update/destroy/review）仅管理员
+        if self.action in ("create", "update", "partial_update", "destroy", "review"):
+            return [IsAdminUser()]
+        return super().get_permissions()
+
+    def _save_with_duplicate_guard(self, serializer):
+        """在 serializer.save() 外层兜底并发写入的数据库唯一约束冲突。
+
+        Serializer 的 create/update 已自带 transaction.atomic，异常传播到这里时
+        内层事务已回滚，不能再包裹新事务；直接转成 DRF ValidationError 返回 400。
+        """
+        try:
+            serializer.save()
+        except IntegrityError:
+            raise serializers.ValidationError(
+                {
+                    "detail": (
+                        "题目重复：数据库中已存在相同指纹的题目"
+                        "（唯一约束拦截），未覆盖原题。"
+                    )
+                }
+            )
+
+    def perform_create(self, serializer):
+        self._save_with_duplicate_guard(serializer)
+
+    def perform_update(self, serializer):
+        self._save_with_duplicate_guard(serializer)
+
+    @action(detail=True, methods=["post"], url_path="review")
+    def review(self, request, pk=None):
+        """管理员审核：仅接受 needs_review / approved / rejected 三态。"""
+        question = self.get_object()
+        target = request.data.get("review_status")
+        if target not in dict(Question.REVIEW_CHOICES):
+            raise ValidationError(
+                {"review_status": "必须是 needs_review / approved / rejected"}
+            )
+        question.review_status = target
+        question.save(update_fields=["review_status", "updated_at"])
+        return Response(
+            {
+                "id": question.pk,
+                "review_status": question.review_status,
+                "detail": "审核状态已更新",
+            }
+        )
+
+
+class SubjectViewSet(viewsets.ModelViewSet):
+    """学科 CRUD；读开放（全局 IsAuthenticatedOrReadOnly），写仅管理员。
+
+    6.9.3-B：普通登录用户不得创建/修改/删除学科，后端强制 IsAdminUser。
+    """
+
+    serializer_class = SubjectSerializer
+    queryset = Subject.objects.all().order_by("id")
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsAdminUser()]
+        return super().get_permissions()
+
+    def destroy(self, request, *args, **kwargs):
+        """删除前检查关联，冲突返回 409；get_object 保证不存在返回 404。"""
+        instance = self.get_object()
+        try:
+            check_subject_deletable(instance)
+        except ResourceInUseError as exc:
+            return Response(
+                {"code": "RESOURCE_IN_USE", "detail": exc.detail},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return super().destroy(request, *args, **kwargs)
+
+
+class KnowledgePointViewSet(viewsets.ModelViewSet):
+    """知识点 CRUD；支持 ?subject=<id> 过滤，读开放、写仅管理员。
+
+    6.9.3-B：普通登录用户不得创建/修改/删除知识点，后端强制 IsAdminUser。
+    """
+
+    serializer_class = KnowledgePointSerializer
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsAdminUser()]
+        return super().get_permissions()
+
+    def get_queryset(self):
+        queryset = KnowledgePoint.objects.all().order_by("id")
+        subject_id = self.request.query_params.get("subject")
+        if subject_id and subject_id.isdigit():
+            queryset = queryset.filter(subject_id=int(subject_id))
+        return queryset
+
+    def _save_with_integrity_guard(self, serializer):
+        """并发唯一约束冲突兜底：转成 400，不泄漏 500。"""
+        try:
+            serializer.save()
+        except IntegrityError:
+            raise serializers.ValidationError(
+                {
+                    "name": (
+                        "该学科下已存在相同名称的知识点"
+                        "（数据库唯一约束拦截），请更换名称。"
+                    )
+                }
+            )
+
+    def perform_create(self, serializer):
+        self._save_with_integrity_guard(serializer)
+
+    def perform_update(self, serializer):
+        self._save_with_integrity_guard(serializer)
+
+    def destroy(self, request, *args, **kwargs):
+        """删除前检查子级与题目关联，冲突返回 409。"""
+        instance = self.get_object()
+        try:
+            check_knowledge_point_deletable(instance)
+        except ResourceInUseError as exc:
+            return Response(
+                {"code": "RESOURCE_IN_USE", "detail": exc.detail},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return super().destroy(request, *args, **kwargs)
+
+
+class TodayPaperView(RetrieveAPIView):
+    """今日试卷：不存在返回 404 + 明确 code，供前端展示空态。
+
+    6.9.12：
+      - 带 ?subject=<id>：返回单卷且字段结构与旧版完全一致（供兼容/切换）；
+      - 不带参数：保留旧的所有字段，并新增 papers 数组（当天全部学科卷）。
+    """
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAuthenticated]
+    serializer_class = DailyPaperSerializer
+
+    def get_object(self):
+        today = timezone.localdate()
+        queryset = DailyPaper.objects.filter(paper_date=today)
+        subject_id = self.request.query_params.get("subject")
+        if subject_id not in (None, ""):
+            if not str(subject_id).isdigit():
+                raise ValidationError({"subject": "学科 ID 必须为数字"})
+            queryset = queryset.filter(subject_id=int(subject_id))
+        paper = queryset.first()
+        if paper is None:
+            from rest_framework.exceptions import NotFound
+
+            raise NotFound("今日试卷尚未生成")
+        return paper
+
+    def retrieve(self, request, *args, **kwargs):
+        paper = self.get_object()
+        data = dict(self.get_serializer(paper).data)
+        subject_id = request.query_params.get("subject")
+        if subject_id not in (None, ""):
+            # 单卷结构严格保持旧版：新增的学科字段不出现在该响应中
+            data.pop("subject_id", None)
+            data.pop("subject_name", None)
+            return Response(data)
+
+        papers = (
+            DailyPaper.objects.filter(paper_date=paper.paper_date)
+            .select_related("subject")
+            .order_by("subject__id")
+        )
+        # 旧字段一个不少，只新增 paper_date / papers
+        data["paper_date"] = paper.paper_date.isoformat()
+        data["papers"] = [
+            {
+                "subject_id": item.subject_id,
+                "subject_name": item.subject.name if item.subject_id else None,
+                "paper_id": item.pk,
+                "status": item.status,
+                "question_count": item.question_count,
+                "answer_unlock_at": item.answer_unlock_at,
+            }
+            for item in papers
+        ]
+        return Response(data)
+
+
+class PaperListView(ListAPIView):
+    """历史试卷列表：按日期倒序。"""
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAuthenticated]
+    serializer_class = DailyPaperListSerializer
+    queryset = DailyPaper.objects.all().order_by("-paper_date")
+
+
+class PaperDetailView(RetrieveAPIView):
+    """试卷详情：按主键查询，含题目快照（答案已脱敏）。"""
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAuthenticated]
+    serializer_class = DailyPaperSerializer
+    queryset = DailyPaper.objects.prefetch_related("items").all()
+
+
+class PaperAnswerView(APIView):
+    """30 分钟答案解锁接口（6.9.2-E）。
+
+    服务端时间为唯一可信时间源：
+      - answer_unlock_at 为 NULL 或解析失败 -> 拒绝（不允许降级放行）；
+      - now < answer_unlock_at -> 返回 409 + code=ANSWER_LOCKED，不携带答案；
+      - now >= answer_unlock_at -> 返回每题正确答案与解析。
+    历史试卷解锁时间在生成时一次性固定，本接口只读取、不重算。
+    6.9.2-F：登录用户可读取答案与解析；30 分钟时间锁对所有身份一致生效，
+    判分结果只查询当前 request.user 自己的作答记录。
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        paper = DailyPaper.objects.filter(pk=pk).prefetch_related("items").first()
+        if paper is None:
+            return Response(
+                {"code": "PAPER_NOT_FOUND", "detail": "试卷不存在"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        unlock_at = paper.answer_unlock_at
+        if unlock_at is None:
+            return Response(
+                {
+                    "code": "ANSWER_NOT_AVAILABLE",
+                    "detail": "该试卷未设置答案解锁时间",
+                    "answer_unlock_at": None,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        now = timezone.now()
+        if now < unlock_at:
+            remaining = int((unlock_at - now).total_seconds())
+            return Response(
+                {
+                    "code": "ANSWER_LOCKED",
+                    "detail": "答案尚未解锁",
+                    "answer_unlock_at": unlock_at,
+                    "server_now": now,
+                    "remaining_seconds": remaining,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        items = paper.items.order_by("order")
+        # 判分结果仅在解锁后返回；按当前用户取回其作答记录。
+        user_answers = {}
+        if request.user.is_authenticated:
+            user_answers = {
+                rec.question_id: rec
+                for rec in AnswerRecord.objects.filter(paper=paper, user=request.user)
+            }
+        payload = []
+        for item in items:
+            rec = user_answers.get(item.question_id)
+            payload.append(
+                {
+                    "order": item.order,
+                    "question_id": item.question_id,
+                    "answer": item.snapshot.get("answer", {}),
+                    "explanation": item.snapshot.get("explanation", ""),
+                    "user_answer": rec.answer if rec else None,
+                    "is_correct": rec.is_correct if rec else None,
+                    "submitted": rec is not None,
+                }
+            )
+        return Response(
+            {
+                "code": "ANSWER_UNLOCKED",
+                "paper_id": paper.pk,
+                "paper_date": paper.paper_date,
+                "answer_unlock_at": unlock_at,
+                "server_now": now,
+                "items": payload,
+            }
+        )
+
+
+class PaperSubmitView(APIView):
+    """提交作答（登录用户）。只记录与判分，不返回对错，防止暴力试探答案。
+
+    重复提交同一题走 update_or_create，保证「试卷+题目+用户」唯一，
+    不产生不一致记录。提交时间不受 30 分钟解锁限制（可先答后解锁）。
+    6.9.2-F：登录用户均可提交；作答记录始终绑定 request.user。
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        paper = DailyPaper.objects.filter(pk=pk).first()
+        if paper is None:
+            return Response(
+                {"code": "PAPER_NOT_FOUND", "detail": "试卷不存在"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        answers = request.data.get("answers")
+        if not isinstance(answers, list) or not answers:
+            raise ValidationError({"answers": "必须是非空列表"})
+
+        valid_question_ids = set(paper.items.values_list("question_id", flat=True))
+        snapshots = {
+            item.question_id: item.snapshot for item in paper.items.all()
+        }
+        saved = 0
+        rejected = []
+        for entry in answers:
+            if not isinstance(entry, dict):
+                rejected.append({"detail": "条目格式错误"})
+                continue
+            qid = entry.get("question_id")
+            if qid not in valid_question_ids:
+                rejected.append({"question_id": qid, "detail": "题目不属于该试卷"})
+                continue
+            user_answer = entry.get("answer")
+            if not isinstance(user_answer, dict):
+                rejected.append({"question_id": qid, "detail": "答案格式错误"})
+                continue
+            snapshot = snapshots[qid]
+            is_correct, err = grade_answer(
+                snapshot.get("question_type", ""),
+                snapshot.get("answer", {}),
+                user_answer,
+            )
+            if err:
+                rejected.append({"question_id": qid, "detail": err})
+                continue
+            AnswerRecord.objects.update_or_create(
+                paper=paper,
+                question_id=qid,
+                user=request.user,
+                defaults={"answer": user_answer, "is_correct": is_correct},
+            )
+            saved += 1
+        return Response(
+            {
+                "code": "ANSWERS_SAVED",
+                "paper_id": paper.pk,
+                "saved": saved,
+                "rejected": rejected,
+                "detail": "作答已保存；对错将在答案解锁后显示",
+                "answer_unlock_at": paper.answer_unlock_at,
+            }
+        )
+
+
+class PaperStatusView(APIView):
+    """生成状态与题库可用量（只读）。支持 ?date=YYYY-MM-DD。"""
+
+    def get(self, request):
+        target_date = _parse_date(request.query_params.get("date"))
+        return Response(get_generation_status(target_date))
+
+
+class PaperGenerateView(APIView):
+    """触发生成试卷（幂等，仅管理员 + CSRF）。
+
+    6.9.3-B：生成试卷属管理操作，普通登录用户返回 403；
+    状态查询请使用开放的 PaperStatusView，本接口不改变抽题算法。
+
+    - 已生成：返回 200 + created=false + 已有试卷数据，不重复插入；
+    - 成功生成：返回 201 + created=true；
+    - 题库不足：返回 409 + 结构化报告（可用数/缺少数/提示语）。
+    """
+
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        target_date = _parse_date(request.data.get("date"))
+
+        # 6.9.12：可选 subject；不传则遍历所有学科（旧调用方式不变）
+        subject_raw = request.data.get("subject")
+        subject = None
+        results = None
+        if subject_raw not in (None, ""):
+            try:
+                subject = Subject.objects.get(pk=int(subject_raw))
+            except (TypeError, ValueError):
+                raise ValidationError({"subject": "学科 ID 必须为数字"})
+            except Subject.DoesNotExist:
+                raise ValidationError({"subject": "学科不存在"})
+
+        try:
+            if subject is not None:
+                paper, created = get_or_create_daily_paper(
+                    target_date=target_date, subject=subject
+                )
+            else:
+                results = generate_all_subjects(target_date=target_date)
+                created_entries = [
+                    item for item in results if item["status"] == "created"
+                ]
+                existing_entries = [
+                    item for item in results if item["status"] == "existing"
+                ]
+                if created_entries:
+                    paper = DailyPaper.objects.get(
+                        pk=created_entries[0]["paper_id"]
+                    )
+                    created = True
+                elif existing_entries:
+                    paper = DailyPaper.objects.get(
+                        pk=existing_entries[0]["paper_id"]
+                    )
+                    created = False
+                else:
+                    paper, created = None, False
+        except PaperGenerationError as exc:
+            return Response(
+                {
+                    "code": exc.code,
+                    "detail": exc.message,
+                    "report": exc.report,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except AlreadyGenerated as exc:
+            return Response(
+                {
+                    "code": "ALREADY_GENERATED",
+                    "detail": exc.__str__(),
+                    "created": False,
+                    "paper": DailyPaperSerializer(exc.paper).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        if paper is None:
+            # 全部学科因题量不足被跳过：保持旧 409 结构，另附 subjects 明细
+            overall = get_generation_status(target_date)
+            return Response(
+                {
+                    "code": "INSUFFICIENT_QUESTIONS",
+                    "detail": "题库不足或所有学科均未满足出卷条件，未生成试卷",
+                    "report": {
+                        "by_difficulty": overall["by_difficulty"],
+                        "subjects": results or [],
+                        "message": "全部学科跳过",
+                    },
+                    "subjects": results or [],
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        payload = {
+            "code": "GENERATED" if created else "ALREADY_GENERATED",
+            "created": created,
+            "paper": DailyPaperSerializer(paper).data,
+        }
+        if results is not None:
+            payload["subjects"] = results
+        return Response(
+            payload,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class QuestionReportSubmitView(APIView):
+    """提交题目报错（登录用户）。
+
+    6.9.18：只记录，绝不修改题目字段。同一用户同一题重复提交返回 200 +
+    code=REPORT_EXISTS，不报错；未登录 401。
+    """
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        question = Question.objects.filter(pk=pk).first()
+        if question is None:
+            return Response(
+                {"code": "QUESTION_NOT_FOUND", "detail": "题目不存在"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = QuestionReportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payload = serializer.validated_data
+
+        existing = QuestionReport.objects.filter(
+            question=question, user=request.user
+        ).first()
+        if existing is not None:
+            return Response(
+                {
+                    "code": "REPORT_EXISTS",
+                    "id": existing.pk,
+                    "detail": "该题你已提交过反馈",
+                }
+            )
+
+        try:
+            with transaction.atomic():
+                report = QuestionReport.objects.create(
+                    question=question,
+                    user=request.user,
+                    reason_type=payload.get("reason_type", "other"),
+                    detail=payload.get("detail", ""),
+                    suggested_answer=payload.get("suggested_answer", ""),
+                )
+        except IntegrityError:
+            # 并发下唯一约束兜底：另一请求先落库，按已提交处理
+            report = QuestionReport.objects.filter(
+                question=question, user=request.user
+            ).first()
+            if report is not None:
+                return Response(
+                    {
+                        "code": "REPORT_EXISTS",
+                        "id": report.pk,
+                        "detail": "该题你已提交过反馈",
+                    }
+                )
+            raise
+
+        return Response(
+            {"code": "REPORT_OK", "id": report.pk},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class QuestionReportListView(ListAPIView):
+    """报错列表（仅管理员）。支持 ?status=&subject=&reason_type= 过滤。"""
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAdminUser]
+    serializer_class = QuestionReportSerializer
+
+    def get_queryset(self):
+        queryset = QuestionReport.objects.select_related(
+            "question", "user", "handled_by"
+        ).all()
+        params = self.request.query_params
+        status_value = params.get("status")
+        if status_value in dict(QuestionReport.STATUS_CHOICES):
+            queryset = queryset.filter(status=status_value)
+        reason_value = params.get("reason_type")
+        if reason_value in dict(QuestionReport.REASON_CHOICES):
+            queryset = queryset.filter(reason_type=reason_value)
+        subject_value = params.get("subject")
+        if subject_value and str(subject_value).isdigit():
+            queryset = queryset.filter(question__subject_id=int(subject_value))
+        return queryset
+
+
+class QuestionReportDetailView(RetrieveUpdateAPIView):
+    """报错详情/处理（仅管理员）。PATCH 改 status 时自动写处理人与时间。"""
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAdminUser]
+    serializer_class = QuestionReportStatusSerializer
+    queryset = QuestionReport.objects.select_related(
+        "question", "user", "handled_by"
+    ).all()
+
+    def patch(self, request, *args, **kwargs):
+        return self.partial_update(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        previous_status = instance.status
+        serializer = self.get_serializer(
+            instance, data=request.data, partial=kwargs.pop("partial", False)
+        )
+        serializer.is_valid(raise_exception=True)
+        new_status = serializer.validated_data.get("status", instance.status)
+        if previous_status == "new" and new_status in ("fixed", "ignored"):
+            serializer.save(handled_at=timezone.now(), handled_by=request.user)
+        else:
+            serializer.save()
+        return Response(serializer.data)

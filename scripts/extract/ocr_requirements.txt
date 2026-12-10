@@ -1,0 +1,21 @@
+# 6.9.13 B 段（本地 OCR）依赖
+# 独立 venv：_work/venv-ocr（不装进 backend/.venv）
+# 选型：RapidOCR（onnxruntime CPU），全本地，不调用任何外部服务。
+# 安装（先重定向临时目录，见 docs/开发与环境约定.md）：
+#   $env:TMP="D:\project_AI\SmartQuiz\_work\_tmp"; $env:TEMP=$env:TMP
+#   $env:PIP_CACHE_DIR="$env:TMP\pipcache"
+#   backend\.venv\Scripts\python.exe -m venv _work\venv-ocr
+#   _work\venv-ocr\Scripts\python.exe -m pip install -r scripts\extract\ocr_requirements.txt
+
+rapidocr-onnxruntime==1.2.3
+onnxruntime==1.32.0
+opencv-python==5.1.0.95
+numpy==2.5.5
+Pillow==13.0.0
+Shapely==2.2.0
+pyclipper==1.4.0
+PyYAML==6.0.4
+protobuf==7.36.2
+six==1.17.0
+flatbuffers==25.12.19
+packaging==26.4

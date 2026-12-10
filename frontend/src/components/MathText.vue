@@ -1,0 +1,110 @@
+<template>
+  <span class="math-text" :class="{ 'math-text--display': displayMode }">
+    <template v-if="segments.length">
+      <template v-for="(seg, index) in segments" :key="index">
+        <!-- 只有 katex.renderToString 的产物允许 v-html；普通文本一律用插值输出 -->
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <span v-if="seg.type === 'html'" class="math-seg" v-html="seg.value" />
+        <span v-else>{{ seg.value }}</span>
+      </template>
+    </template>
+    <!-- 无数学标记：原样输出，一个字符都不改 -->
+    <template v-else>{{ plainText }}</template>
+  </span>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
+import { hasMathMark, normalizePseudoLatex } from '../utils/mathNormalize'
+
+const props = defineProps({
+  text: { type: [String, Number], default: '' },
+  display: { type: Boolean, default: false },
+  // 强制内联渲染：纯公式默认走 display（块级居中），
+  // 但放在选项、答案、表格单元格里会与文字标签错位，这些场景要传 inline。
+  inline: { type: Boolean, default: false },
+})
+
+// 中日韩字符（含日文假名、韩文、CJK 标点与全角符号）
+const CJK_CLASS = '\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF\\uAC00-\\uD7AF\\u3000-\\u303F\\uFF01-\\uFF60\\uFFE0-\\uFFE6'
+const CJK_RE = new RegExp('[' + CJK_CLASS + ']', 'u')
+const CJK_RUN_RE = new RegExp('([' + CJK_CLASS + ']+)', 'u')
+
+// 数学段识别：由 mathNormalize 统一定义（含 √ ∫ → ∞ ± 与 Unicode 上标）
+// hasMathMark 从 utils 导入。
+
+const plainText = computed(() =>
+  props.text === null || props.text === undefined ? '' : String(props.text),
+)
+
+// 纯公式：不含中日韩字符且带数学标记 → display 模式
+const isPureFormula = computed(() =>
+  plainText.value.length > 0 && hasMathMark(plainText.value) && !CJK_RE.test(plainText.value),
+)
+const displayMode = computed(() => props.display || (isPureFormula.value && !props.inline))
+
+/**
+ * 唯一允许产生 HTML 的入口。任何异常（非法 LaTeX、 KaTeX 内部错误）都吞掉并返回 null，
+ * 由调用方退化为纯文本插值，保证绝不抛错、绝不白屏。
+ */
+function renderMath(source, display) {
+  if (!source) return null
+  // 6.9.18：只对将送入 KaTeX 的片段做归一化；纯文本分支（segments 为空）不会走到这里。
+  // 已是合法 LaTeX 的片段不含归一化规则涉及的 Unicode 标记，原样通过。
+  const normalized = normalizePseudoLatex(source)
+  try {
+    return katex.renderToString(normalized, {
+      displayMode: display,
+      throwOnError: true, // 非法公式抛错 → 走降级分支
+      strict: false,
+      trust: false, // 禁止 \href / \includegraphics 等可能引入风险的扩展
+    })
+  } catch (e) {
+    return null
+  }
+}
+
+const segments = computed(() => {
+  const source = plainText.value
+  if (!source || !hasMathMark(source)) return [] // 走模板里的原样纯文本分支
+
+  // 第一档：纯公式
+  if (isPureFormula.value) {
+    const html = renderMath(source, true)
+    return [{ type: html ? 'html' : 'text', value: html || source }]
+  }
+
+  // 第二档：中英混排，按中日韩字符边界切段
+  const pieces = source.split(CJK_RUN_RE).filter((piece) => piece.length > 0)
+  return pieces.map((piece) => {
+    if (CJK_RE.test(piece) || !hasMathMark(piece)) {
+      return { type: 'text', value: piece }
+    }
+    const html = renderMath(piece, false)
+    return { type: html ? 'html' : 'text', value: html || piece }
+  })
+})
+</script>
+
+<style scoped>
+.math-text {
+  display: inline;
+  max-width: 100%;
+  word-break: break-word;
+}
+
+.math-text--display {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.math-seg :deep(.katex-display) {
+  margin: 0.35em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+</style>
