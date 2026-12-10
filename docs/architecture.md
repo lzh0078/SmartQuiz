@@ -54,3 +54,19 @@ Vue 3 + Vite + Element Plus + Pinia。关键点：
 - `utils/mathNormalize.js`：14 条规则把「伪 LaTeX」归一化后再交给 KaTeX；
 - `utils/textClean.js`：清理解析里的录入备注、格式化时间、截断 hash；
 - 所有 KaTeX 渲染失败都静默降级为纯文本，绝不抛错。
+
+## 导入与注册（6.9.25）
+
+**导入**：`scripts/../import_service.py` 是唯一实现，CLI 与网页 API 共用，避免两套校验规则分叉。
+
+- 网页接口仅管理员可用；上传在内存解析（`MemoryFileUploadHandler`），不落临时文件；
+- 上限 5 MB / 2000 行，UTF-8，`.jsonl`/`.json`/`.csv`，扩展名与 `Content-Type` 必须匹配；
+- 文件内 `subject` 必须与请求参数一致，防止整批灌错学科；
+- 正式导入必须带 `confirm=true`（先 preview 再 apply），按 `content_hash` 幂等。
+
+**注册**：三档开关 `SMARTQUIZ_REGISTRATION_MODE` = `closed` / `invite`（默认）/ `open`。
+
+- `invite` 用常量时间比较邀请码；邀请码缺失时整体退化为 `closed`（fail-closed）；
+- `open` 模式建号后 `is_active=False`，需管理员在 Admin 启用——开放注册≠开放权限；
+- 用户名不合法与已存在返回**同文案同状态码**，避免枚举；
+- 注册接口独立限速（10 次/小时/IP），与登录限速互不影响；审计只记 IP/用户名/结果，不记密码。
