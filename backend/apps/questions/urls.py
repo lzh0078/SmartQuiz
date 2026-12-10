@@ -28,6 +28,9 @@ from .views import (
     SubjectListView,
     SubjectViewSet,
     TodayPaperView,
+    WrongBookItemsView,
+    WrongBookRetestView,
+    WrongBookSummaryView,
 )
 
 router = DefaultRouter()
@@ -95,4 +98,8 @@ urlpatterns = [
     path("imports/preview/", ImportPreviewView.as_view(), name="import-preview"),
     path("imports/<int:pk>/", ImportDetailView.as_view(), name="import-detail"),
     path("imports/", ImportApplyView.as_view(), name="import-list"),
+    # 6.9.26 错题本 + 重练（登录用户；只读优先）
+    path("wrong-book/summary/", WrongBookSummaryView.as_view(), name="wrong-book-summary"),
+    path("wrong-book/items/", WrongBookItemsView.as_view(), name="wrong-book-items"),
+    path("wrong-book/retest/", WrongBookRetestView.as_view(), name="wrong-book-retest"),
 ]

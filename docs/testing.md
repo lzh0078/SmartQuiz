@@ -7,14 +7,15 @@ cd backend
 .venv/bin/python manage.py test apps.questions
 ```
 
-195 项，覆盖：
+222 项，覆盖：
 
 - 认证与 CSRF（登录、登出、错误口令、Referer 兜底、上游 TLS 场景）
 - 权限边界（匿名读试卷、普通用户改题、管理员接口 403/401）
 - 抽题与组卷（难度配比、30 天去重、学科隔离、题量不足跳过、历史卷快照）
 - 答题与解锁（解锁前不返回答案、重复提交、判分）
-- 导入（幂等去重、分批事务、质量闸门）
+- 导入（幂等去重、分批事务、质量闸门；网页导入的大小/行数/学科一致/权限）
 - 报错反馈（重复提交、状态流转、`handled_at`）
+- 注册（三档开关、邀请码、防枚举、限速、CSRF、新用户无管理权限）
 - 安全加固（`/admin/` 内网限制、登录审计、登录限速已移除后的行为）
 
 约定：
@@ -27,11 +28,13 @@ cd backend
 
 ```bash
 cd frontend
-node tests/mathNormalize.test.mjs   # 20 项：伪 LaTeX 归一化
-node tests/textClean.test.mjs       # 7 项：解析清洗、时间格式、hash 截断
+node tests/mathNormalize.test.mjs      # 20 项：伪 LaTeX 归一化
+node tests/textClean.test.mjs          #  7 项：解析清洗、时间格式、hash 截断
+node tests/importRegistration.test.mjs # 12 项：导入与注册的纯函数
+node tests/optionLineHeight.test.mjs   #  1 项：选项行高（防公式重叠）
 ```
 
-用 Node 内置 `node:test`，零额外依赖。
+合计 40 项，用 Node 内置 `node:test`，零额外依赖。
 
 覆盖的重点：
 
@@ -39,6 +42,7 @@ node tests/textClean.test.mjs       # 7 项：解析清洗、时间格式、hash
 - 合法 LaTeX 不被二次破坏（`\sqrt{1+x}` 原样保留）
 - 归一化失败降级为纯文本、不抛错
 - 解析清洗只删来源备注，不误删正文
+- 导入文件名/大小/行数的前端前置判断；注册表单的邀请码必填、确认密码一致
 
 > 注意：`node --test` 在某些沙箱里会因 spawn 限制失败（`EPERM`），
 > 直接 `node tests/xxx.test.mjs` 即可。

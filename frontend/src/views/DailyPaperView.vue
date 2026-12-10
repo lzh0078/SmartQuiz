@@ -4,6 +4,7 @@
       <template #header>
         <div class="header-row">
           <span class="page-title">每日试卷</span>
+          <el-tag v-if="retestMode" type="success" effect="dark" size="small" class="retest-tag">重练卷</el-tag>
           <div class="header-actions">
             <el-date-picker
               v-model="selectedDate"
@@ -367,11 +368,13 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Warning } from '@element-plus/icons-vue'
 import MathText from '../components/MathText.vue'
 import { cleanExplanation } from '../utils/textClean.js'
 import ReportDialog from '../components/ReportDialog.vue'
+import { isRetestRoute } from '../utils/wrongBook'
 import {
   getPaperStatus,
   getTodayPaper,
@@ -385,6 +388,12 @@ import { extractApiErrorMessage, isAuthError } from '../utils/apiError'
 import { useAuth } from '../stores/auth'
 
 const { isAdmin, isAuthenticated } = useAuth()
+
+// 6.9.26 重练卷：?paper=<id>&from=retest 时按 ID 加载现有卷，
+// 复用同一套答题/提交/解锁组件，只额外显示来源标记。
+const route = useRoute()
+const retestMode = computed(() => isRetestRoute(route.query))
+const retestPaperId = computed(() => route.query.paper)
 
 // 6.9.18 报错弹窗状态
 const reportVisible = ref(false)
@@ -557,9 +566,23 @@ const isUnlocked = computed(() => {
   return nowTs.value + serverOffsetMs.value >= unlock
 })
 
+async function loadRetestPaper() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    currentPaper.value = await getPaper(retestPaperId.value)
+    resetAnswerState()
+  } catch (error) {
+    errorMessage.value = extractApiErrorMessage(error, '加载重练卷失败')
+  } finally {
+    loading.value = false
+  }
+}
+
 let tickTimer = null
 onMounted(() => {
-  loadAll()
+  if (retestMode.value) loadRetestPaper()
+  else loadAll()
   tickTimer = setInterval(() => { nowTs.value = Date.now() }, 1000)
   window.addEventListener('keydown', onGlobalKeydown)
 })
@@ -896,6 +919,9 @@ onUnmounted(() => {
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+}
+.retest-tag {
+  margin-left: 10px;
 }
 
 .page-container {
