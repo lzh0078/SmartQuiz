@@ -1017,11 +1017,51 @@ onUnmounted(() => {
   overflow: visible;
 }
 
+/* 6.9.29 P0-B：在 6.9.22 的公式不裁切规则之上叠加触控尺寸（后写覆盖） */
+.option-row {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  margin-bottom: 12px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.option-row:last-child {
+  margin-bottom: 0;
+}
+
+/* Element Plus 的 radio/checkbox group 默认 inline-flex 横排会让选项行重叠，
+   这里改为纵向占满宽度，配合 .option-row 的 margin-bottom 得到 12px 行距 */
+.options-block :deep(.el-radio-group),
+.options-block :deep(.el-checkbox-group) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+}
+
+/* el-radio / el-checkbox 本身就是 label：撑满整行，点空白处也能选中 */
+.option-row :deep(.el-radio),
+.option-row :deep(.el-checkbox) {
+  flex: 1;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  margin: 0;
+  padding: 8px 10px;
+  align-items: center;
+  box-sizing: border-box;
+}
+
 .option-row :deep(.el-radio__label),
 .option-row :deep(.el-checkbox__label) {
-  line-height: 1.9;
+  flex: 1;
+  line-height: 1.7;
   overflow: visible;
   white-space: normal;
+  overflow-wrap: anywhere;
   vertical-align: middle;
 }
 
@@ -1241,6 +1281,20 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
+  /* P0-B：重练标记缩到 12px 并允许换行，不挤标题 */
+  .header-row {
+    gap: 8px;
+  }
+
+  .retest-tag {
+    margin-left: 0;
+    font-size: 12px;
+  }
+
+  .retest-tag :deep(.el-tag__content) {
+    font-size: 12px;
+  }
+
   /* 窄屏隐藏过宽表格，改用卡片列表 */
   .paper-desktop-table {
     display: none;
@@ -1291,6 +1345,39 @@ onUnmounted(() => {
     width: 92% !important;
     max-width: 92%;
     margin: 4vh auto 0 !important;
+    /* P0-B：让弹窗自身成为滚动容器，提交条 sticky 才有稳定参照 */
+    display: flex;
+    flex-direction: column;
+    max-height: 92vh;
+    overflow: hidden;
+  }
+
+  .answer-dialog .el-dialog__header {
+    flex: 0 0 auto;
+  }
+
+  .answer-dialog .el-dialog__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow-y: auto;
+    padding: 16px 16px calc(72px + env(safe-area-inset-bottom));
+  }
+
+  /* 提交按钮常驻视口底部，安全区内边距避免被 Home Indicator 遮挡 */
+  .answer-dialog .submit-row {
+    /* 放到滚动内容末尾，sticky 才会在向下滚动时持续贴底（桌面 DOM 顺序不变） */
+    order: 999;
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    margin: 12px -16px 0;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: #ffffff;
+    border-top: 1px solid #ebeef5;
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
   }
 }
 </style>
