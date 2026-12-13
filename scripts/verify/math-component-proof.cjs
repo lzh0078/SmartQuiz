@@ -7,7 +7,7 @@ const path = require('path')
 
 const ROOT = path.resolve(__dirname, '../..')
 const FRONTEND = path.join(ROOT, 'frontend')
-const OUT = path.join(ROOT, '_work/6.9.11')
+const OUT = path.join(ROOT, '_work')
 const BASE = 'http://127.0.0.1:5173/math-proof.html'
 const TEMP_HTML = path.join(FRONTEND, 'math-proof.html')
 const TEMP_JS = path.join(FRONTEND, 'src/__math_proof.js')
@@ -16,7 +16,7 @@ let chromium
 try {
   ({ chromium } = require('playwright'))
 } catch (e) {
-  ({ chromium } = require('C:/Users/29804/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright'))
+  ({ chromium } = require('playwright'))
 }
 
 const results = []
