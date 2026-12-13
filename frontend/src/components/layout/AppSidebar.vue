@@ -2,29 +2,14 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../../stores/auth'
+import { buildMenuItems } from '../../utils/menu'
 
 const router = useRouter()
 const route = useRoute()
 const { isAdmin } = useAuth()
 
-const baseMenuItems = [
-  { title: '首页', path: '/', icon: 'House' },
-  { title: '每日试卷', path: '/daily-paper', icon: 'Document' },
-  { title: '错题本', path: '/wrong-book', icon: 'Tickets' },
-]
-
-const adminMenuItems = [
-  { title: '题库管理', path: '/questions', icon: 'Collection' },
-  { title: '学科管理', path: '/subjects', icon: 'Reading' },
-  { title: '知识点管理', path: '/knowledge-points', icon: 'Share' },
-  { title: '导入管理', path: '/imports', icon: 'Upload' },
-  { title: 'API 测试', path: '/api-test', icon: 'Connection' },
-]
-
-// 普通用户只看到首页与每日试卷；管理员额外看到管理菜单。
-const menuItems = computed(() =>
-  isAdmin.value ? [...baseMenuItems, ...adminMenuItems] : baseMenuItems,
-)
+// 菜单定义统一来自 utils/menu.js（6.9.29 P0-A），这里只做权限过滤。
+const menuItems = computed(() => buildMenuItems(isAdmin.value))
 
 function navigate(path) {
   if (route.path !== path) {
