@@ -19,7 +19,7 @@ from .audit_log import write_event
 
 logger = logging.getLogger(__name__)
 
-LAN_NETWORKS = tuple(getattr(settings, "ADMIN_LAN_NETWORKS", ("192.168.1.0/24",)))
+LAN_NETWORKS = ("192.168.1.0/24",)
 
 
 def client_ip(request):

@@ -23,7 +23,7 @@
       v-loading="loading"
       :data="groups"
       row-key="knowledge_point_id"
-      class="summary-table"
+      class="summary-table summary-desktop-table"
       @row-click="onGroupClick"
     >
       <el-table-column label="知识点">
@@ -59,6 +59,33 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 移动端卡片列表：复用 summary 的 groups，窄屏下替代过宽表格（参考 DailyPaperView 双分支） -->
+    <div class="mobile-wrong-list">
+      <div
+        v-for="row in groups"
+        :key="row.knowledge_point_id === null ? 'unclassified' : row.knowledge_point_id"
+        class="mobile-wrong-card"
+        @click="onGroupClick(row)"
+      >
+        <div class="wrong-card-body">
+          <div class="wrong-card-head">
+            <span class="wrong-card-title">{{ row.knowledge_point_name }}</span>
+            <el-tag v-if="row.knowledge_point_id === null" size="small" type="info">未分类</el-tag>
+          </div>
+          <div class="wrong-card-subject">{{ row.subject_name }}</div>
+          <div class="wrong-card-tags">
+            <el-tag size="small" type="info">错题 {{ row.total }}</el-tag>
+            <el-tag size="small" type="warning">未掌握 {{ row.unmastered }}</el-tag>
+            <el-tag size="small" type="success">已掌握 {{ row.mastered }}</el-tag>
+          </div>
+          <div class="wrong-card-time">最近错误：{{ row.last_wrong_at_label }}</div>
+        </div>
+        <el-button type="primary" size="small" class="wrong-card-view" @click.stop="onGroupClick(row)">
+          查看
+        </el-button>
+      </div>
+    </div>
 
     <el-empty
       v-if="!loading && !groups.length && !errorMessage"
@@ -265,6 +292,61 @@ onMounted(loadSummary)
 .summary-table {
   width: 100%;
 }
+/* 移动端错题卡片列表：默认隐藏，仅窄屏显示（与 DailyPaperView 双分支一致） */
+.mobile-wrong-list {
+  display: none;
+}
+.mobile-wrong-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  background: #fff;
+  cursor: pointer;
+  overflow: hidden; /* P1-B：行内长公式溢出时由卡片兜底 */
+}
+.mobile-wrong-card:active {
+  background: #f5f7fa;
+}
+.wrong-card-body {
+  flex: 1;
+  min-width: 0;
+}
+.wrong-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.wrong-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
+  overflow-wrap: anywhere;
+}
+.wrong-card-subject {
+  color: #909399;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.wrong-card-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.wrong-card-time {
+  color: #909399;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.wrong-card-view {
+  flex-shrink: 0;
+}
 .kp-name {
   font-weight: 500;
 }
@@ -338,5 +420,18 @@ onMounted(loadSummary)
   display: flex;
   justify-content: flex-end;
   margin-top: 12px;
+}
+
+@media (max-width: 768px) {
+  /* 窄屏隐藏过宽表格，改用卡片列表 */
+  .summary-desktop-table {
+    display: none;
+  }
+  .mobile-wrong-list {
+    display: block;
+  }
+  .overview {
+    flex-wrap: wrap;
+  }
 }
 </style>
