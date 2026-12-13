@@ -1,0 +1,24 @@
+/**
+ * 导航菜单唯一数据源（6.9.29 P0-A）。
+ *
+ * 侧栏与窄屏底部 tab / 「更多」抽屉都从这里取，禁止在组件里重复定义菜单。
+ * 权限过滤沿用 stores/auth 的 isAdmin：普通用户只看到 base，管理员再加 admin。
+ */
+
+export const baseMenuItems = [
+  { title: '首页', path: '/', icon: 'House' },
+  { title: '每日试卷', path: '/daily-paper', icon: 'Document' },
+  { title: '错题本', path: '/wrong-book', icon: 'Tickets' },
+]
+
+export const adminMenuItems = [
+  { title: '题库管理', path: '/questions', icon: 'Collection' },
+  { title: '学科管理', path: '/subjects', icon: 'Reading' },
+  { title: '知识点管理', path: '/knowledge-points', icon: 'Share' },
+  { title: '导入管理', path: '/imports', icon: 'Upload' },
+  { title: 'API 测试', path: '/api-test', icon: 'Connection' },
+]
+
+export function buildMenuItems(isAdmin) {
+  return isAdmin ? [...baseMenuItems, ...adminMenuItems] : [...baseMenuItems]
+}

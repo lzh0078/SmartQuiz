@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "total_slots": 10,
+  "topic_slots": [
+    {"key": "implicit_derivative", "label": "隐函数求导",
+     "knowledge_points": ["导数与微分"],
+     "keywords": ["隐函数", "由方程", "y=y(x)", "y＝y(x)", "dy/dx"],
+     "type_preference": ["short_answer", "fill", "single"]},
+    {"key": "derivative_applications", "label": "极值与单调性、凹凸性",
+     "knowledge_points": ["中值定理与导数应用"],
+     "keywords": ["极值", "单调", "凹凸", "拐点", "驻点", "最大值", "最小值"],
+     "type_preference": ["short_answer", "fill", "single"]},
+    {"key": "double_integral", "label": "二重积分",
+     "knowledge_points": ["二重积分"],
+     "keywords": ["二重积分", "∬", "dxdy", "积分区域"],
+     "type_preference": ["short_answer", "fill", "single"]},
+    {"key": "infinite_series", "label": "无穷级数",
+     "knowledge_points": ["级数"],
+     "keywords": ["级数", "幂级数", "收敛半径", "收敛域", "Σ", "敛散"],
+     "type_preference": ["short_answer", "fill", "single"]},
+    {"key": "linear_algebra", "label": "线性代数",
+     "knowledge_points": ["行列式与矩阵"],
+     "keywords": ["行列式", "矩阵", "特征值", "特征向量", "秩", "方程组"],
+     "type_preference": ["short_answer", "fill", "single"]},
+    {"key": "probability", "label": "概率论",
+     "knowledge_points": ["随机事件与概率", "随机变量及其分布", "随机变量的数字特征"],
+     "keywords": ["概率", "分布", "期望", "方差", "随机变量", "P("],
+     "type_preference": ["short_answer", "fill", "single"]}
+  ],
+  "extra_slots": {"count": 4, "type_preference": ["single", "fill"]}
+}

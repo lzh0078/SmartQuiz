@@ -1,0 +1,230 @@
+<script setup>
+import { computed, ref } from 'vue'
+import AppHeader from '../components/layout/AppHeader.vue'
+import AppSidebar from '../components/layout/AppSidebar.vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuth } from '../stores/auth'
+import {
+  adminMenuItems,
+  baseMenuItems,
+  buildMenuItems,
+} from '../utils/menu'
+
+const route = useRoute()
+const router = useRouter()
+const { isAdmin } = useAuth()
+
+// 菜单定义唯一来源：底部 tab 固定 3 项 + 「更多」；抽屉列全部有权限项。
+const mobileTabs = baseMenuItems
+const allMenuItems = computed(() => buildMenuItems(isAdmin.value))
+const moreDrawerVisible = ref(false)
+const moreActive = computed(() =>
+  adminMenuItems.some(item => item.path === route.path),
+)
+
+function isActive(path) {
+  return route.path === path
+}
+
+function navigate(path) {
+  moreDrawerVisible.value = false
+  if (route.path !== path) router.push(path)
+}
+</script>
+
+<template>
+  <div class="main-layout">
+    <AppHeader />
+
+    <!-- 窄屏底部 tab：侧栏隐藏后保证所有有权限的页面都可达 -->
+    <nav class="mobile-tabbar">
+      <button
+        v-for="item in mobileTabs"
+        :key="item.path"
+        type="button"
+        class="mobile-tab"
+        :class="{ active: isActive(item.path) }"
+        @click="navigate(item.path)"
+      >
+        <el-icon><component :is="item.icon" /></el-icon>
+        <span>{{ item.title }}</span>
+      </button>
+      <button
+        type="button"
+        class="mobile-tab"
+        :class="{ active: moreActive }"
+        aria-label="更多"
+        @click="moreDrawerVisible = true"
+      >
+        <el-icon><More /></el-icon>
+        <span>更多</span>
+      </button>
+    </nav>
+
+    <!-- 「更多」抽屉：列出 buildMenuItems(isAdmin) 的全部项，点击后关闭并跳转 -->
+    <el-drawer
+      v-model="moreDrawerVisible"
+      direction="btt"
+      size="60%"
+      title="全部功能"
+      class="mobile-more-drawer"
+    >
+      <div class="drawer-menu">
+        <button
+          v-for="item in allMenuItems"
+          :key="item.path"
+          type="button"
+          class="drawer-menu-item"
+          :class="{ active: isActive(item.path) }"
+          @click="navigate(item.path)"
+        >
+          <el-icon><component :is="item.icon" /></el-icon>
+          <span>{{ item.title }}</span>
+          <el-icon class="drawer-arrow"><ArrowRight /></el-icon>
+        </button>
+      </div>
+    </el-drawer>
+
+    <div class="layout-body">
+      <AppSidebar />
+
+      <main class="main-content">
+        <div class="content-inner">
+          <router-view />
+        </div>
+      </main>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.main-layout {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.layout-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.main-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px;
+  overflow: auto;
+}
+
+.content-inner {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+/* 桌面布局保持原样：窄屏导航容器默认不渲染 */
+.mobile-tabbar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .mobile-tabbar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3000;
+    box-sizing: border-box;
+    height: calc(56px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: #ffffff;
+    border-top: 1px solid #e4e7ed;
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
+  }
+
+  .mobile-tab {
+    flex: 1;
+    min-width: 0;
+    min-height: 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 2px;
+    border: none;
+    background: transparent;
+    color: #606266;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .mobile-tab .el-icon {
+    font-size: 18px;
+  }
+
+  .mobile-tab.active {
+    color: #409eff;
+    font-weight: 600;
+  }
+
+  /* 主内容底部留白，避免最后一行被固定 tab 栏遮挡 */
+  .main-content {
+    padding: 12px;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  .drawer-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .drawer-menu-item {
+    width: 100%;
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #303133;
+    font-size: 15px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .drawer-menu-item.active {
+    background: #ecf5ff;
+    color: #409eff;
+    font-weight: 600;
+  }
+
+  .drawer-arrow {
+    margin-left: auto;
+    color: #c0c4cc;
+  }
+}
+</style>
+
+<!-- 抽屉被 teleport 到 body，样式必须非 scoped -->
+<style>
+@media (max-width: 768px) {
+  .mobile-more-drawer.el-drawer {
+    /* 不遮挡底部 tab：抽屉底边上移一个 tab 栏高度，tab 层级高于遮罩 */
+    bottom: calc(56px + env(safe-area-inset-bottom)) !important;
+    border-radius: 12px 12px 0 0;
+  }
+
+  .mobile-more-drawer .el-drawer__body {
+    padding: 0 12px calc(16px + env(safe-area-inset-bottom));
+  }
+}
+</style>
