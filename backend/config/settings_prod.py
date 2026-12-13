@@ -82,4 +82,9 @@ MIDDLEWARE = [
 # 6.9.8 应用层已取消 IP 锁定；抗爆破由 nginx limit_req 承担（见 6.9.8 任务书 §7）
 
 # 6.9.7 安全审计日志：生产显式开启（写 logs/auth_audit.jsonl，600 权限）
-AUDIT_
+AUDIT_LOG_ENABLED = os.environ.get('SMARTQUIZ_AUDIT_LOG', '1') == '1'
+
+# 6.9.25 注册三档开关（默认 invite；open 注册后 is_active=False 需管理员启用）
+# 邀请码缺失时代码自动退化为 closed，不会把邀请码回显给前端。
+SMARTQUIZ_REGISTRATION_MODE = os.environ.get('SMARTQUIZ_REGISTRATION_MODE', 'invite')
+SMARTQUIZ_INVITE_CODE = os.environ.get('SMARTQUIZ_INVITE_CODE', '')

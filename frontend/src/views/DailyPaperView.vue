@@ -1261,6 +1261,7 @@ onUnmounted(() => {
   margin-bottom: 12px;
   cursor: pointer;
   background: #fff;
+  overflow: hidden; /* P1-B：行内长公式溢出时由外层卡片兜底，避免撑破页面 */
 }
 
 .mobile-paper-card:active {
@@ -1390,6 +1391,17 @@ onUnmounted(() => {
     overflow-y: auto;
     /* 6.9.29 修复：提交按钮已移入 footer（滚动体之外），不再需要底部留白补偿 */
     padding: 16px;
+  }
+
+  /* P1-B：长公式 display 块默认按 min-content 撑开描述表，会把 label 列压成竖排。
+     固定表格布局 + 内容 cell 收缩，让公式在 cell 内 overflow-x 横滑，label 保持 76px 单行。 */
+  .answer-dialog .el-descriptions__table {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  .answer-dialog .el-descriptions__content {
+    overflow: hidden;
   }
 
   /* 6.9.29 修复：footer 在滚动体之外，按钮天然位于选项之后，不再用 sticky/order/margin hack。

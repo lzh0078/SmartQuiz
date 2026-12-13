@@ -103,4 +103,5 @@ class CsrfFallbackTests(TestCase):
         resp = self._post(PUBLIC_HOST, origin=EVIL, referer=EVIL + "/")
         self.assertEqual(resp.status_code, 403)
 
-    def tes
+    def test_lan_host_unaffected_by_whitelist(self):
+        self.assertIsNone(_run_middleware(LAN_HOST))

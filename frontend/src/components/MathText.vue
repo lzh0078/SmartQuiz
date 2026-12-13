@@ -93,20 +93,25 @@ const segments = computed(() => {
   display: inline;
   max-width: 100%;
   word-break: break-word;
+  /* P1-B：行内公式容器允许任意处断行，避免长公式撑破卡片 */
+  overflow-wrap: anywhere;
   /* 6.9.22：积分号/上下标的行盒高于普通文字，必须给足行高且不能被裁切 */
   line-height: 1.9;
   overflow: visible;
   vertical-align: baseline;
 }
 
+/* P1-B：display 模式（纯公式/整句公式）块级 + 横向滚动，宽度不超容器 */
 .math-text--display {
   display: block;
+  max-width: 100%;
   overflow-x: auto;
   overflow-y: visible;
 }
 
+/* P1-B：行内公式保持 inline，不用 inline-block（短公式会变成一个个小方块） */
 .math-seg {
-  display: inline-block;
+  display: inline;
   line-height: 1.9;
   overflow: visible;
   vertical-align: middle;
@@ -122,5 +127,12 @@ const segments = computed(() => {
   overflow-x: auto;
   overflow-y: visible;
   padding-bottom: 2px;
+}
+
+/* P1-B：窄屏 KaTeX 字号降到 0.95em；不加 -webkit-overflow-scrolling（现代浏览器默认惯性滚动） */
+@media (max-width: 768px) {
+  .math-text :deep(.katex) {
+    font-size: 0.95em;
+  }
 }
 </style>
