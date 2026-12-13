@@ -251,7 +251,7 @@
           <el-button link type="primary" :loading="loadingAnswers" @click="tryLoadAnswers">刷新状态</el-button>
         </div>
 
-        <el-descriptions :column="1" border>
+        <el-descriptions :column="1" border label-width="76px" label-align="right">
           <el-descriptions-item label="题干">
             <div class="stem-with-report">
               <MathText :text="detailItem.snapshot.content" />
@@ -322,7 +322,8 @@
           答案锁定期间无法查看或恢复已保存作答；解锁后点击「刷新状态」可回填你此前提交的答案。未提交的选择仅在本次页面会话中保留，重新打开试卷会清空。
         </div>
 
-        <div class="submit-row">
+        <!-- 桌面：提交按钮留在内容流中；窄屏改由 #footer 承载，避免 sticky 压住选项 -->
+        <div v-if="!isNarrow" class="submit-row">
           <el-button type="primary" :loading="submitting" @click="handleSubmit">提交本题作答</el-button>
         </div>
 
@@ -352,6 +353,14 @@
       </template>
       <template #footer>
         <div class="dialog-footer">
+          <!-- 窄屏：提交按钮移入 footer（天然位于滚动体之外），不再 sticky 遮挡选项 -->
+          <el-button
+            v-if="isNarrow"
+            type="primary"
+            class="submit-row footer-submit"
+            :loading="submitting"
+            @click="handleSubmit"
+          >提交本题作答</el-button>
           <el-button @click="detailVisible = false">关闭</el-button>
           <div class="footer-nav">
             <el-button :disabled="detailIndex <= 0" @click="goToQuestion(detailIndex - 1)">← 上一题</el-button>
@@ -431,6 +440,12 @@ const userTexts = ref({})             // { question_id: '文本' } 填空/简答
 const submitting = ref(false)
 const loadingAnswers = ref(false)
 const nowTs = ref(Date.now())         // 用于倒计时刷新
+
+// 6.9.29 P0-B 修复：窄屏把提交按钮交给弹窗 footer（滚动体之外），桌面仍留在内容流中。
+const NARROW_QUERY = '(max-width: 768px)'
+const isNarrow = ref(typeof window !== 'undefined' && window.matchMedia(NARROW_QUERY).matches)
+let narrowMedia = null
+function onNarrowChange(event) { isNarrow.value = event.matches }
 
 const isToday = computed(() => selectedDate.value === formatDate(new Date()))
 const insufficientSubjects = computed(() =>
@@ -585,6 +600,9 @@ onMounted(() => {
   else loadAll()
   tickTimer = setInterval(() => { nowTs.value = Date.now() }, 1000)
   window.addEventListener('keydown', onGlobalKeydown)
+  narrowMedia = window.matchMedia(NARROW_QUERY)
+  isNarrow.value = narrowMedia.matches
+  narrowMedia.addEventListener('change', onNarrowChange)
 })
 
 // 键盘切题：←/→ 切题，Esc 只关闭弹窗（绝不触发提交）
@@ -898,6 +916,7 @@ async function handleGenerate() {
 onUnmounted(() => {
   if (tickTimer) clearInterval(tickTimer)
   window.removeEventListener('keydown', onGlobalKeydown)
+  if (narrowMedia) narrowMedia.removeEventListener('change', onNarrowChange)
 })
 </script>
 
@@ -1326,6 +1345,12 @@ onUnmounted(() => {
     justify-content: flex-start;
   }
 
+  /* 窄屏提交按钮占满一行，紧随其上是关闭，末行是上一题/下一题 */
+  .dialog-footer :deep(.footer-submit) {
+    flex: 1 1 100%;
+    margin-left: 0 !important;
+  }
+
   .footer-nav {
     flex: 1 1 100%;
     justify-content: space-between;
@@ -1363,21 +1388,15 @@ onUnmounted(() => {
     flex-direction: column;
     align-items: stretch;
     overflow-y: auto;
-    padding: 16px 16px calc(72px + env(safe-area-inset-bottom));
+    /* 6.9.29 修复：提交按钮已移入 footer（滚动体之外），不再需要底部留白补偿 */
+    padding: 16px;
   }
 
-  /* 提交按钮常驻视口底部，安全区内边距避免被 Home Indicator 遮挡 */
-  .answer-dialog .submit-row {
-    /* 放到滚动内容末尾，sticky 才会在向下滚动时持续贴底（桌面 DOM 顺序不变） */
-    order: 999;
-    position: sticky;
-    bottom: 0;
-    z-index: 4;
-    margin: 12px -16px 0;
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
-    background: #ffffff;
-    border-top: 1px solid #ebeef5;
-    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
+  /* 6.9.29 修复：footer 在滚动体之外，按钮天然位于选项之后，不再用 sticky/order/margin hack。
+     安全区内边距移到 footer，避免真机 Home Indicator 遮挡提交按钮。 */
+  .answer-dialog .el-dialog__footer {
+    flex: 0 0 auto;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
   }
 }
 </style>
