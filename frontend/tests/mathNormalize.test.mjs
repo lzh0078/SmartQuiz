@@ -115,10 +115,10 @@ test('裸命令断词后渲染合法', () => {
   assert.equal(render('x→∞').includes('katex-error'), false)
 })
 
-// 11. 规则表顺序：n 次根优先于单字符根，14 条规则齐全有序（含裸 lim 与下标补全）
-test('规则表 14 条且顺序正确，n 次根先于单字符根（含裸 lim 与下标补全）', () => {
-  assert.equal(NORMALIZE_RULES.length, 14)
-  assert.deepEqual(NORMALIZE_RULES.map((r) => r.id), [1, 2, 3, 4, 5, 6, 61, 7, 8, 9, 10, 11, 12, 13])
+// 11. 规则表顺序：n 次根优先于单字符根，15 条规则齐全有序（含裸 lim、下标补全、填空空格线）
+test('规则表 15 条且顺序正确，n 次根先于单字符根（含裸 lim 与下标补全）', () => {
+  assert.equal(NORMALIZE_RULES.length, 15)
+  assert.deepEqual(NORMALIZE_RULES.map((r) => r.id), [1, 2, 3, 4, 5, 6, 61, 7, 8, 9, 10, 11, 12, 13, 15])
   assert.equal(normalizePseudoLatex('⁴√(x+5)'), '\\sqrt[4]{x+5}')
 })
 
