@@ -138,7 +138,9 @@ function navigate(path) {
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 3000;
+    /* 6.9.31 A：必须低于 el-dialog/el-drawer（2000 起），否则 tab 栏盖住弹窗 footer
+       的「上一题/下一题」。只改层级，不动布局/高度/安全区。 */
+    z-index: 1000;
     box-sizing: border-box;
     height: calc(56px + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
@@ -218,7 +220,8 @@ function navigate(path) {
 <style>
 @media (max-width: 768px) {
   .mobile-more-drawer.el-drawer {
-    /* 不遮挡底部 tab：抽屉底边上移一个 tab 栏高度，tab 层级高于遮罩 */
+    /* 抽屉层级（2000+）高于 tab 栏（1000）；底边上移一个 tab 栏高度，
+       使抽屉本体不压住 tab 栏（遮罩会盖住 tab，符合预期）。 */
     bottom: calc(56px + env(safe-area-inset-bottom)) !important;
     border-radius: 12px 12px 0 0;
   }
