@@ -1366,29 +1366,38 @@ onUnmounted(() => {
 
 <!-- 弹窗被 teleport 到 body，scoped 对根元素不生效，用非 scoped 样式处理响应式宽度 -->
 <style>
+/* 6.9.32 B：所有宽度都用「header/footer 固定 + body 内部滚动」，
+   否则桌面长内容会把 footer 的上一题/下一题顶出视口（P0-B 只覆盖了窄屏）。 */
+.answer-dialog.el-dialog {
+  display: flex;
+  flex-direction: column;
+  /* 覆盖 Element Plus 默认 margin:15vh auto 50px，否则 92vh 高度仍会被顶出视口 */
+  margin: 4vh auto 0 !important;
+  max-height: 92vh;
+  overflow: hidden;
+}
+
+.answer-dialog .el-dialog__header,
+.answer-dialog .el-dialog__footer {
+  flex: 0 0 auto;
+}
+
+.answer-dialog .el-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 @media (max-width: 768px) {
   .answer-dialog.el-dialog {
     width: 92% !important;
     max-width: 92%;
-    margin: 4vh auto 0 !important;
-    /* P0-B：让弹窗自身成为滚动容器，提交条 sticky 才有稳定参照 */
-    display: flex;
-    flex-direction: column;
-    max-height: 92vh;
-    overflow: hidden;
-  }
-
-  .answer-dialog .el-dialog__header {
-    flex: 0 0 auto;
   }
 
   .answer-dialog .el-dialog__body {
-    flex: 1 1 auto;
-    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    overflow-y: auto;
     /* 6.9.29 修复：提交按钮已移入 footer（滚动体之外），不再需要底部留白补偿 */
     padding: 16px;
   }
