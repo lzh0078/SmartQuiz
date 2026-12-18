@@ -8,10 +8,21 @@ from .models import (
     Question,
     QuestionOption,
     QuestionReport,
+    QuestionReportLog,
     DailyPaper,
+    DailyPaperRule,
+    DailyPaperRuleLog,
     PaperQuestion,
     options_from_instance,
 )
+from .feedback_service import (
+    build_report_question_snapshot,
+    public_question_snapshot,
+    reason_label,
+    workflow_label,
+    workflow_status,
+)
+from .rule_selection import DIFFICULTY_ORDER, TYPE_ORDER
 from .validators import validate_knowledge_point_name
 
 
@@ -423,14 +434,54 @@ class QuestionReportSerializer(serializers.ModelSerializer):
 
     question/user/handled_* 由服务端决定，不接受前端写入；
     reason_type 由 choices 校验，非法值自动 400。
+    6.9.42 扩展展示字段（只读），提交接口仍只读取 reason_type/detail/suggested_answer。
     """
 
-    question_content = serializers.CharField(
-        source="question.content", read_only=True, allow_null=True
-    )
+    question_content = serializers.SerializerMethodField()
     username = serializers.CharField(
         source="user.username", read_only=True, allow_null=True, default=None
     )
+    subject_id = serializers.SerializerMethodField()
+    subject_name = serializers.SerializerMethodField()
+    reason_type_label = serializers.SerializerMethodField()
+    status_label = serializers.SerializerMethodField()
+    workflow_status = serializers.SerializerMethodField()
+    handled_by_name = serializers.SerializerMethodField()
+
+    def _snapshot(self, obj):
+        return obj.question_snapshot if isinstance(obj.question_snapshot, dict) else {}
+
+    def get_question_content(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("content"):
+            return snapshot["content"]
+        return obj.question.content if obj.question_id else None
+
+    def get_subject_id(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("subject_id") is not None:
+            return snapshot["subject_id"]
+        return obj.question.subject_id if obj.question_id else None
+
+    def get_subject_name(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("subject_name"):
+            return snapshot["subject_name"]
+        if obj.question_id and obj.question and obj.question.subject_id:
+            return obj.question.subject.name
+        return None
+
+    def get_reason_type_label(self, obj):
+        return reason_label(obj.reason_type)
+
+    def get_status_label(self, obj):
+        return workflow_label(obj.status)
+
+    def get_workflow_status(self, obj):
+        return workflow_status(obj.status)
+
+    def get_handled_by_name(self, obj):
+        return obj.handled_by.username if obj.handled_by_id else None
 
     class Meta:
         model = QuestionReport
@@ -438,53 +489,361 @@ class QuestionReportSerializer(serializers.ModelSerializer):
             "id",
             "question",
             "question_content",
+            "subject_id",
+            "subject_name",
             "user",
             "username",
             "reason_type",
+            "reason_type_label",
             "detail",
             "suggested_answer",
             "status",
+            "workflow_status",
+            "status_label",
+            "admin_reply",
+            "internal_note",
             "created_at",
+            "updated_at",
             "handled_at",
             "handled_by",
+            "handled_by_name",
         )
+        # 仅 reason_type / detail / suggested_answer 可由提交接口写入，其余只读
         read_only_fields = (
             "id",
             "question",
             "question_content",
+            "subject_id",
+            "subject_name",
             "user",
             "username",
+            "reason_type_label",
             "status",
+            "workflow_status",
+            "status_label",
+            "admin_reply",
+            "internal_note",
             "created_at",
+            "updated_at",
             "handled_at",
             "handled_by",
+            "handled_by_name",
         )
 
 
 class QuestionReportStatusSerializer(serializers.ModelSerializer):
-    """管理员 PATCH 处理状态：只允许改 status，其余字段只读。"""
+    """管理员处理输入：status（工作流或旧值）/ admin_reply / internal_note。"""
+
+    status = serializers.CharField(required=False, max_length=20)
+    admin_reply = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=1000
+    )
+    internal_note = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=1000
+    )
+
+    class Meta:
+        model = QuestionReport
+        fields = ("status", "admin_reply", "internal_note")
+
+
+class QuestionReportLogAdminSerializer(serializers.ModelSerializer):
+    action_label = serializers.CharField(source="get_action_display", read_only=True)
+    from_status_label = serializers.SerializerMethodField()
+    to_status_label = serializers.SerializerMethodField()
+    operator_name = serializers.SerializerMethodField()
+
+    def get_from_status_label(self, obj):
+        from .feedback_service import WORKFLOW_LABELS
+
+        return WORKFLOW_LABELS.get(obj.from_status, obj.from_status or "")
+
+    def get_to_status_label(self, obj):
+        from .feedback_service import WORKFLOW_LABELS
+
+        return WORKFLOW_LABELS.get(obj.to_status, obj.to_status or "")
+
+    def get_operator_name(self, obj):
+        return obj.operator.username if obj.operator_id else None
+
+    class Meta:
+        model = QuestionReportLog
+        fields = (
+            "id",
+            "action",
+            "action_label",
+            "from_status",
+            "from_status_label",
+            "to_status",
+            "to_status_label",
+            "opinion",
+            "internal_note",
+            "operator_name",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
+def _effective_report_snapshot(obj):
+    """提交时快照优先；6.9.42 之前创建的历史反馈没有快照时回退到当前题目信息。"""
+    if isinstance(obj.question_snapshot, dict) and obj.question_snapshot:
+        return obj.question_snapshot
+    if obj.question_id:
+        try:
+            question = obj.question
+        except Exception:  # pragma: no cover - 防御性
+            return {}
+        if question is not None:
+            return build_report_question_snapshot(question)
+    return {}
+
+
+class QuestionReportAdminDetailSerializer(QuestionReportSerializer):
+    """管理员反馈详情：含题目完整快照与全部处理历史（含内部备注）。"""
+
+    logs = serializers.SerializerMethodField()
+    question_snapshot = serializers.SerializerMethodField()
+
+    def get_question_snapshot(self, obj):
+        return _effective_report_snapshot(obj)
+
+    def get_logs(self, obj):
+        logs = obj.logs.select_related("operator").order_by("created_at", "id")
+        return QuestionReportLogAdminSerializer(logs, many=True).data
+
+    class Meta(QuestionReportSerializer.Meta):
+        fields = QuestionReportSerializer.Meta.fields + (
+            "question_snapshot",
+            "logs",
+        )
+        read_only_fields = fields
+
+
+class QuestionReportLogPublicSerializer(serializers.ModelSerializer):
+    """用户可见处理历史：仅状态流转/公开处理意见/时间，不含内部备注与操作人账号。"""
+
+    action_label = serializers.CharField(source="get_action_display", read_only=True)
+    from_status_label = serializers.SerializerMethodField()
+    to_status_label = serializers.SerializerMethodField()
+
+    def get_from_status_label(self, obj):
+        from .feedback_service import WORKFLOW_LABELS
+
+        return WORKFLOW_LABELS.get(obj.from_status, obj.from_status or "")
+
+    def get_to_status_label(self, obj):
+        from .feedback_service import WORKFLOW_LABELS
+
+        return WORKFLOW_LABELS.get(obj.to_status, obj.to_status or "")
+
+    class Meta:
+        model = QuestionReportLog
+        fields = (
+            "id",
+            "action",
+            "action_label",
+            "from_status",
+            "from_status_label",
+            "to_status",
+            "to_status_label",
+            "opinion",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
+class MyQuestionReportListSerializer(serializers.ModelSerializer):
+    """普通用户反馈列表：仅本人数据，不含内部备注。"""
+
+    question_content = serializers.SerializerMethodField()
+    subject_id = serializers.SerializerMethodField()
+    subject_name = serializers.SerializerMethodField()
+    question_type = serializers.SerializerMethodField()
+    question_type_label = serializers.SerializerMethodField()
+    difficulty = serializers.SerializerMethodField()
+    reason_type_label = serializers.SerializerMethodField()
+    status_label = serializers.SerializerMethodField()
+    workflow_status = serializers.SerializerMethodField()
+    handled_by_name = serializers.SerializerMethodField()
+
+    def _snapshot(self, obj):
+        return obj.question_snapshot if isinstance(obj.question_snapshot, dict) else {}
+
+    def get_question_content(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("content"):
+            return snapshot["content"]
+        return obj.question.content if obj.question_id else ""
+
+    def get_subject_id(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("subject_id") is not None:
+            return snapshot["subject_id"]
+        return obj.question.subject_id if obj.question_id else None
+
+    def get_subject_name(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("subject_name"):
+            return snapshot["subject_name"]
+        if obj.question_id and obj.question and obj.question.subject_id:
+            return obj.question.subject.name
+        return ""
+
+    def get_question_type(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("question_type"):
+            return snapshot["question_type"]
+        return obj.question.question_type if obj.question_id else ""
+
+    def get_question_type_label(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("question_type_label"):
+            return snapshot["question_type_label"]
+        return obj.question.get_question_type_display() if obj.question_id else ""
+
+    def get_difficulty(self, obj):
+        snapshot = self._snapshot(obj)
+        if snapshot.get("difficulty") is not None:
+            return snapshot["difficulty"]
+        return obj.question.difficulty if obj.question_id else None
+
+    def get_reason_type_label(self, obj):
+        return reason_label(obj.reason_type)
+
+    def get_status_label(self, obj):
+        return workflow_label(obj.status)
+
+    def get_workflow_status(self, obj):
+        return workflow_status(obj.status)
+
+    def get_handled_by_name(self, obj):
+        return obj.handled_by.username if obj.handled_by_id else None
 
     class Meta:
         model = QuestionReport
         fields = (
             "id",
             "question",
+            "question_content",
+            "subject_id",
+            "subject_name",
+            "question_type",
+            "question_type_label",
+            "difficulty",
             "reason_type",
+            "reason_type_label",
             "detail",
             "suggested_answer",
             "status",
+            "workflow_status",
+            "status_label",
+            "admin_reply",
             "created_at",
+            "updated_at",
             "handled_at",
-            "handled_by",
+            "handled_by_name",
         )
-        read_only_fields = (
+        read_only_fields = fields
+
+
+class MyQuestionReportDetailSerializer(MyQuestionReportListSerializer):
+    """普通用户反馈详情：脱敏题目快照 + 公开处理历史；绝不含 internal_note。"""
+
+    question_snapshot = serializers.SerializerMethodField()
+    logs = serializers.SerializerMethodField()
+
+    def get_question_snapshot(self, obj):
+        return public_question_snapshot(_effective_report_snapshot(obj))
+
+    def get_logs(self, obj):
+        logs = obj.logs.order_by("created_at", "id").only(
             "id",
-            "question",
-            "reason_type",
-            "detail",
-            "suggested_answer",
+            "action",
+            "from_status",
+            "to_status",
+            "opinion",
             "created_at",
-            "handled_at",
-            "handled_by",
         )
+        return QuestionReportLogPublicSerializer(logs, many=True).data
+
+    class Meta(MyQuestionReportListSerializer.Meta):
+        fields = MyQuestionReportListSerializer.Meta.fields + (
+            "question_snapshot",
+            "logs",
+        )
+        read_only_fields = fields
+
+
+class PaperRuleSerializer(serializers.ModelSerializer):
+    """6.9.43 出卷规则输出：数量配置补齐全部题型/难度键，便于前端直接展示。"""
+
+    subject_name = serializers.SerializerMethodField()
+    type_counts = serializers.SerializerMethodField()
+    difficulty_counts = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+    updated_by_name = serializers.SerializerMethodField()
+
+    def get_subject_name(self, obj):
+        return obj.subject.name if obj.subject_id else ""
+
+    def get_type_counts(self, obj):
+        raw = obj.type_counts if isinstance(obj.type_counts, dict) else {}
+        return {key: int(raw.get(key, 0) or 0) for key in TYPE_ORDER}
+
+    def get_difficulty_counts(self, obj):
+        raw = obj.difficulty_counts if isinstance(obj.difficulty_counts, dict) else {}
+        return {key: int(raw.get(key, 0) or 0) for key in DIFFICULTY_ORDER}
+
+    def get_created_by_name(self, obj):
+        return obj.created_by.username if obj.created_by_id else None
+
+    def get_updated_by_name(self, obj):
+        return obj.updated_by.username if obj.updated_by_id else None
+
+    class Meta:
+        model = DailyPaperRule
+        fields = (
+            "id",
+            "subject_id",
+            "subject_name",
+            "name",
+            "total_questions",
+            "type_counts",
+            "difficulty_counts",
+            "is_enabled",
+            "effective_from",
+            "effective_until",
+            "note",
+            "version",
+            "created_by_name",
+            "updated_by_name",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+
+class PaperRuleLogSerializer(serializers.ModelSerializer):
+    action_label = serializers.CharField(source="get_action_display", read_only=True)
+    operator_name = serializers.SerializerMethodField()
+
+    def get_operator_name(self, obj):
+        return obj.operator.username if obj.operator_id else None
+
+    class Meta:
+        model = DailyPaperRuleLog
+        fields = (
+            "id",
+            "rule_id",
+            "subject_name",
+            "version",
+            "action",
+            "action_label",
+            "operator_name",
+            "before",
+            "after",
+            "note",
+            "created_at",
+        )
+        read_only_fields = fields
 

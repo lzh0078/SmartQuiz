@@ -5,7 +5,6 @@ import AppSidebar from '../components/layout/AppSidebar.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../stores/auth'
 import {
-  adminMenuItems,
   baseMenuItems,
   buildMenuItems,
 } from '../utils/menu'
@@ -14,13 +13,17 @@ const route = useRoute()
 const router = useRouter()
 const { isAdmin } = useAuth()
 
-// 菜单定义唯一来源：底部 tab 固定 3 项 + 「更多」；抽屉列全部有权限项。
-const mobileTabs = baseMenuItems
+// 菜单定义唯一来源：底部 tab 固定前 3 项核心入口 + 「更多」；抽屉列全部有权限项。
+// 6.9.42：新增的「我的反馈」等入口放在「更多」抽屉，避免底部 tab 在窄屏被挤压。
+const TAB_COUNT = 3
+const mobileTabs = baseMenuItems.slice(0, TAB_COUNT)
 const allMenuItems = computed(() => buildMenuItems(isAdmin.value))
 const moreDrawerVisible = ref(false)
-const moreActive = computed(() =>
-  adminMenuItems.some(item => item.path === route.path),
-)
+const moreActive = computed(() => {
+  const inTabs = mobileTabs.some(item => item.path === route.path)
+  if (inTabs) return false
+  return allMenuItems.value.some(item => item.path === route.path)
+})
 
 function isActive(path) {
   return route.path === path

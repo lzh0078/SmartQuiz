@@ -40,6 +40,8 @@ from .paper_selection import (
     recent_cutoff_date,
     select_paper_questions,
 )
+from .rule_selection import select_questions_by_rule
+from .rule_service import active_rule_for, rule_snapshot
 from .models import (
     AnswerRecord,
     DailyPaper,
@@ -58,6 +60,27 @@ _PAPER_REPORT_KEYS = (
     "total_reused",
     "message",
     "by_difficulty",
+)
+
+# 6.9.43：自定义规则抽题报告保留键（与旧报告键兼容重叠，额外保留规则快照）
+_RULE_REPORT_KEYS = (
+    "ok",
+    "profile",
+    "rule_id",
+    "rule_version",
+    "rule_snapshot",
+    "total_required",
+    "total_selected",
+    "total_missing",
+    "total_reused",
+    "max_assignable",
+    "dedup_excluded",
+    "message",
+    "by_type",
+    "by_difficulty",
+    "cells",
+    "selected_by_type",
+    "selected_by_difficulty",
 )
 
 # 重练卷默认题量（6.9.26：不分难度、保留知识点筛选）
@@ -133,11 +156,63 @@ def _is_math_subject(subject):
     return subject is not None and subject.name == MATH_SUBJECT_NAME
 
 
-def _minimum_candidates(subject):
-    """出卷门槛：数学按配置 total_slots，其余学科保持 20。"""
+def _minimum_candidates(subject, target_date=None):
+    """出卷门槛：有生效自定义规则时按规则总题数；否则数学按主题配置、其余保持 20。"""
+    if subject is not None and target_date is not None:
+        rule = active_rule_for(subject, target_date)
+        if rule is not None:
+            return rule.total_questions
     if _is_math_subject(subject):
         return load_math_topic_config()["total_slots"]
     return TOTAL_TARGET
+
+
+def _rule_candidates(subject):
+    """6.9.43：规则抽题候选集，仅含 status=published 且 review_status=approved。"""
+    return list(
+        _candidate_queryset(subject).values("id", "question_type", "difficulty")
+    )
+
+
+def _rule_paper_report(result, rule):
+    """把规则抽题结果收敛为落库 selection_report（含规则快照与版本号）。"""
+    report = {
+        "ok": result["ok"],
+        "profile": "custom_rule",
+        "rule_id": rule.pk,
+        "rule_version": rule.version,
+        "rule_snapshot": rule_snapshot(rule),
+        "total_required": result["total_required"],
+        "total_selected": result["total_selected"],
+        "total_missing": result["total_missing"],
+        "total_reused": 0,
+        "max_assignable": result["max_assignable"],
+        "dedup_excluded": result["dedup_excluded"],
+        "message": result["message"],
+        "by_type": result["by_type"],
+        "by_difficulty": result["by_difficulty"],
+        "cells": result["cells"],
+        "selected_by_type": result["selected_by_type"],
+        "selected_by_difficulty": result["selected_by_difficulty"],
+    }
+    return {key: report[key] for key in _RULE_REPORT_KEYS}
+
+
+def _preview_by_difficulty(dry):
+    return {
+        key: {
+            "label": value.get("label", ""),
+            "target": value.get("target", 0),
+            "fresh_candidates": value.get("fresh_candidates", 0),
+            "history_candidates": value.get("history_candidates", 0),
+            "used_excluded": value.get("used_excluded", 0),
+            "available": value.get("available", 0),
+            "missing": value.get("missing", 0),
+            "selected": value.get("selected", 0),
+            "reused": 0,
+        }
+        for key, value in (dry.get("by_difficulty") or {}).items()
+    }
 
 
 def _math_candidates(subject):
@@ -207,7 +282,46 @@ def _fill_paper_items(paper, question_ids, questions):
 
 
 def _subject_result(subject, target_date, cutoff_date, paper):
-    """单学科的只读生成状态（供状态接口与批量生成前检查复用）。"""
+    """单学科的只读生成状态（供状态接口与批量生成前检查复用）。
+
+    6.9.43：学科存在生效自定义规则时走规则只读预演（不写库），
+    同时返回 rule / by_type / missing_total 供管理员查看；无规则保持旧口径。
+    """
+    rule = active_rule_for(subject, target_date)
+    if rule is not None:
+        candidates = _rule_candidates(subject)
+        used_ids = _recent_used_ids(target_date, cutoff_date, subject)
+        dry = select_questions_by_rule(
+            candidates,
+            used_ids,
+            rule.type_counts,
+            rule.difficulty_counts,
+            rng=random.Random(0),
+        )
+        snapshot = rule_snapshot(rule)
+        return {
+            "subject_id": subject.pk,
+            "subject_name": subject.name,
+            "available": len(candidates),
+            "can_generate": bool(dry["ok"]),
+            "has_paper": paper is not None,
+            "paper_id": paper.pk if paper else None,
+            "reason": "" if dry["ok"] else dry["message"],
+            "by_difficulty": _preview_by_difficulty(dry),
+            "by_type": dry["by_type"],
+            "missing_total": dry["total_missing"],
+            "dedup_excluded": dry["dedup_excluded"],
+            "rule": {
+                "id": rule.pk,
+                "name": rule.name,
+                "version": rule.version,
+                "total_questions": rule.total_questions,
+                "type_counts": snapshot["type_counts"],
+                "difficulty_counts": snapshot["difficulty_counts"],
+                "is_enabled": rule.is_enabled,
+            },
+        }
+
     candidates = list(
         _candidate_queryset(subject).values("id", "difficulty")
     )
@@ -237,6 +351,7 @@ def _subject_result(subject, target_date, cutoff_date, paper):
         "reason": reason,
         # 下列字段沿用旧 status 的 by_difficulty 口径，便于前端复用展示
         "by_difficulty": dry.get("by_difficulty", {}),
+        "rule": None,
     }
 
 
@@ -319,20 +434,37 @@ def get_or_create_daily_paper(target_date=None, subject=None, rng=None):
         return existing, False
 
     cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
-    candidates = list(
-        _candidate_queryset(subject).values("id", "difficulty")
-    )
-    used_ids = _recent_used_ids(target_date, cutoff_date, subject)
-
-    if _is_math_subject(subject):
-        result = select_math_paper_questions(
-            _math_candidates(subject), used_ids, rng=rng
+    rule = active_rule_for(subject, target_date) if subject is not None else None
+    if rule is not None:
+        # 6.9.43：自定义规则模式（严格按题型 + 难度数量，仅用近 30 天未用题目）
+        candidates = _rule_candidates(subject)
+        used_ids = _recent_used_ids(target_date, cutoff_date, subject)
+        result = select_questions_by_rule(
+            candidates,
+            used_ids,
+            rule.type_counts,
+            rule.difficulty_counts,
+            rng=rng,
         )
+        report_payload = _rule_paper_report(result, rule)
+        if not result["ok"]:
+            raise PaperGenerationError(result["message"], report=report_payload)
     else:
-        result = select_paper_questions(candidates, used_ids, rng=rng)
-    if not result["ok"]:
-        # 失败不落库：没有创建 DailyPaper，自然没有半份试卷。
-        raise PaperGenerationError(result["message"], report=result)
+        candidates = list(
+            _candidate_queryset(subject).values("id", "difficulty")
+        )
+        used_ids = _recent_used_ids(target_date, cutoff_date, subject)
+
+        if _is_math_subject(subject):
+            result = select_math_paper_questions(
+                _math_candidates(subject), used_ids, rng=rng
+            )
+        else:
+            result = select_paper_questions(candidates, used_ids, rng=rng)
+        if not result["ok"]:
+            # 失败不落库：没有创建 DailyPaper，自然没有半份试卷。
+            raise PaperGenerationError(result["message"], report=result)
+        report_payload = _paper_report(result, subject)
 
     # 预加载题目对象与快照，事务外完成只读工作，缩短写锁持有时间。
     question_ids = result["selected_ids"]
@@ -365,7 +497,7 @@ def get_or_create_daily_paper(target_date=None, subject=None, rng=None):
                 source=DailyPaper.SOURCE_DAILY,
                 owner=None,
                 question_count=len(question_ids),
-                selection_report=_paper_report(result, subject),
+                selection_report=report_payload,
             )
             _fill_paper_items(paper, question_ids, questions)
             return paper, True
@@ -410,7 +542,7 @@ def generate_all_subjects(target_date=None, rng=None):
             continue
 
         available = _candidate_queryset(subject).count()
-        minimum = _minimum_candidates(subject)
+        minimum = _minimum_candidates(subject, target_date)
         if available < minimum:
             entry["reason"] = "approved 题数 %d < %d，跳过" % (
                 available,
@@ -443,6 +575,68 @@ def generate_all_subjects(target_date=None, rng=None):
         )
         results.append(entry)
     return results
+
+
+def preview_subject_rule(subject, config, target_date=None, rng=None):
+    """6.9.43 规则只读预览：不创建 DailyPaper / PaperQuestion，不写任何业务表。
+
+    config 为已通过 rule_service.validate_rule_config 的规则配置。
+    """
+    target_date = _local_date(target_date)
+    cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
+    candidates = _rule_candidates(subject)
+    used_ids = _recent_used_ids(target_date, cutoff_date, subject)
+    result = select_questions_by_rule(
+        candidates,
+        used_ids,
+        config["type_counts"],
+        config["difficulty_counts"],
+        rng=rng if rng is not None else random.Random(0),
+    )
+    existing = (
+        DailyPaper.objects.filter(
+            paper_date=target_date, subject=subject, source=DailyPaper.SOURCE_DAILY
+        )
+        .only("pk")
+        .first()
+    )
+    return {
+        "subject_id": subject.pk,
+        "subject_name": subject.name,
+        "paper_date": target_date.isoformat(),
+        "configured": True,
+        "total_questions": config["total_questions"],
+        "total_required": result["total_required"],
+        "available_total": len(candidates),
+        "dedup_excluded": result["dedup_excluded"],
+        "by_type": result["by_type"],
+        "by_difficulty": _preview_by_difficulty(result),
+        "cells": result["cells"],
+        "can_generate": bool(result["ok"]),
+        "missing_total": result["total_missing"],
+        "max_assignable": result["max_assignable"],
+        "message": result["message"],
+        "has_paper": existing is not None,
+        "paper_id": existing.pk if existing else None,
+        "rule": {
+            "name": config.get("name", "默认出卷规则"),
+            "total_questions": config["total_questions"],
+            "type_counts": config["type_counts"],
+            "difficulty_counts": config["difficulty_counts"],
+            "is_enabled": config.get("is_enabled", True),
+            "effective_from": (
+                config["effective_from"].isoformat()
+                if config.get("effective_from")
+                else None
+            ),
+            "effective_until": (
+                config["effective_until"].isoformat()
+                if config.get("effective_until")
+                else None
+            ),
+            "note": config.get("note", ""),
+        },
+    }
 
 
 # ---------------------------------------------------------------------------

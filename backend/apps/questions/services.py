@@ -4,7 +4,7 @@
 避免只在一处校验导致另一处绕过。本模块不依赖 DRF 或 Admin，保持纯业务逻辑。
 """
 
-from .models import ImportBatch, KnowledgePoint, Question
+from .models import DailyPaperRule, ImportBatch, KnowledgePoint, Question
 
 
 class ResourceInUseError(Exception):
@@ -27,6 +27,8 @@ def check_subject_deletable(subject):
         conflicts.append("题目")
     if ImportBatch.objects.filter(subject=subject).exists():
         conflicts.append("导入批次")
+    if DailyPaperRule.objects.filter(subject=subject).exists():
+        conflicts.append("出卷规则")
     if conflicts:
         raise ResourceInUseError(
             "该学科仍有关联的%s，无法删除" % "、".join(conflicts)

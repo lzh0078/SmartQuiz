@@ -39,6 +39,27 @@ const routes = [
         meta: { requiresAuth: true },
       },
       {
+        // 6.9.42 我的反馈：普通用户查看本人反馈处理进度
+        path: 'my-feedback',
+        name: 'MyFeedback',
+        component: () => import('../views/MyFeedbackView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
+        // 6.9.42 管理员：反馈管理
+        path: 'feedback-management',
+        name: 'FeedbackManagement',
+        component: () => import('../views/FeedbackManagementView.vue'),
+        meta: { requiresAuth: true, requiresAdmin: true },
+      },
+      {
+        // 6.9.43 管理员：每日出卷规则
+        path: 'paper-rules',
+        name: 'PaperRuleManagement',
+        component: () => import('../views/PaperRuleManagementView.vue'),
+        meta: { requiresAuth: true, requiresAdmin: true },
+      },
+      {
         path: 'questions',
         name: 'QuestionBank',
         component: () => import('../views/QuestionBankView.vue'),

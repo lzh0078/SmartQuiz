@@ -21,9 +21,16 @@ from .views import (
     PaperListView,
     PaperStatusView,
     PaperSubmitView,
+    MyQuestionReportDetailView,
+    MyQuestionReportListView,
+    PaperRuleDetailView,
+    PaperRuleHistoryView,
+    PaperRuleListCreateView,
+    PaperRulePreviewView,
     QuestionReportDetailView,
     QuestionReportListView,
     QuestionReportSubmitView,
+    QuestionReportSummaryView,
     QuestionViewSet,
     SubjectListView,
     SubjectViewSet,
@@ -85,6 +92,11 @@ urlpatterns = [
         name="question-report-submit",
     ),
     path(
+        "question-reports/summary/",
+        QuestionReportSummaryView.as_view(),
+        name="question-report-summary",
+    ),
+    path(
         "question-reports/<int:pk>/",
         QuestionReportDetailView.as_view(),
         name="question-report-detail",
@@ -93,6 +105,38 @@ urlpatterns = [
         "question-reports/",
         QuestionReportListView.as_view(),
         name="question-report-list",
+    ),
+    # 6.9.42 普通用户查看自己的反馈进度（仅本人）
+    path(
+        "my/question-reports/<int:pk>/",
+        MyQuestionReportDetailView.as_view(),
+        name="my-question-report-detail",
+    ),
+    path(
+        "my/question-reports/",
+        MyQuestionReportListView.as_view(),
+        name="my-question-report-list",
+    ),
+    # 6.9.43 每日出卷规则管理（仅管理员；预览只读）
+    path(
+        "paper-rules/preview/",
+        PaperRulePreviewView.as_view(),
+        name="paper-rule-preview",
+    ),
+    path(
+        "paper-rules/<int:pk>/history/",
+        PaperRuleHistoryView.as_view(),
+        name="paper-rule-history",
+    ),
+    path(
+        "paper-rules/<int:pk>/",
+        PaperRuleDetailView.as_view(),
+        name="paper-rule-detail",
+    ),
+    path(
+        "paper-rules/",
+        PaperRuleListCreateView.as_view(),
+        name="paper-rule-list",
     ),
     # 6.9.25 网页导入（仅管理员）
     path("imports/preview/", ImportPreviewView.as_view(), name="import-preview"),

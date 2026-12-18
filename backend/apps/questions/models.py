@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 
 def normalize_text(value):
@@ -584,18 +585,26 @@ class QuestionReport(models.Model):
     同一用户对同一题只能提交一次（数据库唯一约束兜底并发）。
     """
 
+    # 6.9.42：保留 6.9.18 的全部 reason_type 取值（兼容既有数据/调用），
+    # 新增 suggestion（其他建议）。中文标签对齐任务书分类。
     REASON_CHOICES = [
-        ("stem", "题干有误"),
-        ("option", "选项有误"),
-        ("answer", "答案有误"),
-        ("explanation", "解析有误"),
-        ("image", "图片/公式显示异常"),
-        ("other", "其他"),
+        ("stem", "题目内容错误（题干）"),
+        ("option", "选项内容错误"),
+        ("answer", "题目答案错误"),
+        ("explanation", "解析错误"),
+        ("image", "题目图片或公式错误"),
+        ("other", "题目其他问题"),
+        ("suggestion", "其他建议"),
     ]
+    # 6.9.42：状态机扩展为 pending/processing/resolved/rejected。
+    # 为兼容 6.9.18 既有数据与测试，落库值保持 new/processing/fixed/ignored：
+    #   new=待处理(pending)  processing=处理中
+    #   fixed=已解决(resolved)  ignored=已驳回(rejected)
     STATUS_CHOICES = [
         ("new", "待处理"),
-        ("fixed", "已修复"),
-        ("ignored", "已忽略"),
+        ("processing", "处理中"),
+        ("fixed", "已解决"),
+        ("ignored", "已驳回"),
     ]
 
     question = models.ForeignKey(
@@ -618,9 +627,15 @@ class QuestionReport(models.Model):
     detail = models.TextField("具体说明", blank=True)
     suggested_answer = models.CharField("建议答案", max_length=200, blank=True)
     status = models.CharField(
-        "处理状态", max_length=10, choices=STATUS_CHOICES, default="new"
+        "处理状态", max_length=20, choices=STATUS_CHOICES, default="new"
     )
+    # 6.9.42：管理员处理意见（对提交用户公开）与内部备注（仅管理员可见）。
+    admin_reply = models.TextField("管理员处理意见", blank=True, default="")
+    internal_note = models.TextField("内部备注", blank=True, default="")
+    # 6.9.42：提交时的题目信息快照，题库后续修改不影响历史反馈追溯。
+    question_snapshot = models.JSONField("题目信息快照", default=dict, blank=True)
     created_at = models.DateTimeField("提交时间", auto_now_add=True)
+    updated_at = models.DateTimeField("更新时间", null=True, blank=True)
     handled_at = models.DateTimeField("处理时间", null=True, blank=True)
     handled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -641,8 +656,157 @@ class QuestionReport(models.Model):
             )
         ]
 
+    def save(self, *args, **kwargs):
+        self.updated_at = timezone.now()
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            kwargs["update_fields"] = list(set(update_fields) | {"updated_at"})
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"题目{self.question_id} 报错（{self.get_reason_type_display()}）"
+
+
+class QuestionReportLog(models.Model):
+    """6.9.42 反馈处理历史：状态变更 / 处理意见 / 内部备注。
+
+    from_status / to_status 使用工作流规范值 pending/processing/resolved/rejected；
+    opinion 是对提交用户公开的处理意见，internal_note 是当时内部备注快照（仅管理员可见）。
+    """
+
+    ACTION_CHOICES = [
+        ("status", "状态变更"),
+        ("reply", "处理意见"),
+        ("note", "内部备注"),
+    ]
+
+    report = models.ForeignKey(
+        QuestionReport,
+        on_delete=models.CASCADE,
+        related_name="logs",
+        verbose_name="反馈",
+    )
+    operator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="report_process_logs",
+        verbose_name="操作管理员",
+    )
+    action = models.CharField(
+        "操作类型", max_length=10, choices=ACTION_CHOICES, default="status"
+    )
+    from_status = models.CharField("原状态", max_length=20, blank=True, default="")
+    to_status = models.CharField("新状态", max_length=20, blank=True, default="")
+    opinion = models.TextField("处理意见", blank=True, default="")
+    internal_note = models.TextField("内部备注快照", blank=True, default="")
+    created_at = models.DateTimeField("操作时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "反馈处理记录"
+        verbose_name_plural = "反馈处理记录"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"反馈{self.report_id} {self.action} {self.from_status}->{self.to_status}"
+
+
+class DailyPaperRule(models.Model):
+    """6.9.43 学科每日出卷规则（每学科至多一条当前规则，修改递增版本号）。
+
+    题型数量保存为 {question_type: count}，难度数量保存为 {"1": n, "2": n, "3": n}。
+    每次保存由服务层校验并在同一事务写入 DailyPaperRuleLog（修改前后快照）。
+    同一学科唯一约束保证不会出现两条互相冲突的当前规则。
+    """
+
+    subject = models.OneToOneField(
+        Subject,
+        on_delete=models.PROTECT,
+        related_name="paper_rule",
+        verbose_name="学科",
+    )
+    name = models.CharField("规则名称", max_length=100, default="默认出卷规则")
+    total_questions = models.PositiveSmallIntegerField("每日总题数", default=20)
+    type_counts = models.JSONField("题型数量配置", default=dict, blank=True)
+    difficulty_counts = models.JSONField("难度数量配置", default=dict, blank=True)
+    is_enabled = models.BooleanField("是否启用", default=True)
+    effective_from = models.DateTimeField("生效时间", null=True, blank=True)
+    effective_until = models.DateTimeField("失效时间", null=True, blank=True)
+    note = models.TextField("规则备注", blank=True, default="")
+    version = models.PositiveIntegerField("规则版本号", default=1)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_paper_rules",
+        verbose_name="创建人",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="updated_paper_rules",
+        verbose_name="修改人",
+    )
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+    updated_at = models.DateTimeField("修改时间", auto_now=True)
+
+    class Meta:
+        verbose_name = "每日出卷规则"
+        verbose_name_plural = "每日出卷规则"
+        ordering = ["subject_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["subject"], name="uniq_paper_rule_per_subject"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.subject_id} {self.name} v{self.version}"
+
+
+class DailyPaperRuleLog(models.Model):
+    """6.9.43 出卷规则修改审计：记录修改人/时间/前后快照/版本号/说明。"""
+
+    ACTION_CHOICES = [
+        ("create", "创建规则"),
+        ("update", "修改规则"),
+    ]
+
+    rule = models.ForeignKey(
+        DailyPaperRule,
+        on_delete=models.CASCADE,
+        related_name="logs",
+        verbose_name="规则",
+    )
+    subject_name = models.CharField("学科名称快照", max_length=100, blank=True, default="")
+    version = models.PositiveIntegerField("规则版本号", default=1)
+    action = models.CharField(
+        "操作类型", max_length=10, choices=ACTION_CHOICES, default="update"
+    )
+    operator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="paper_rule_logs",
+        verbose_name="修改人",
+    )
+    before = models.JSONField("修改前规则", default=dict, blank=True)
+    after = models.JSONField("修改后规则", default=dict, blank=True)
+    note = models.CharField("修改说明", max_length=500, blank=True, default="")
+    created_at = models.DateTimeField("修改时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "出卷规则审计记录"
+        verbose_name_plural = "出卷规则审计记录"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"规则{self.rule_id} v{self.version} {self.action}"
 
 
 class WrongQuestion(models.Model):
