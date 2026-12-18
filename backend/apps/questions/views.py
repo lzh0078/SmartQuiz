@@ -1,10 +1,11 @@
 from datetime import date as date_type
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.generics import ListAPIView, RetrieveAPIView, RetrieveUpdateAPIView
 from rest_framework.permissions import IsAdminUser, IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
@@ -277,6 +278,22 @@ class KnowledgePointViewSet(viewsets.ModelViewSet):
         return super().destroy(request, *args, **kwargs)
 
 
+def _visible_papers_for_user(user, *, source=None):
+    """6.9.36 用户隔离：日常卷全员共享；重练卷仅归属用户与管理员可见。
+
+    DailyPaper.owner 只对 source=retest 有意义（日常卷为 NULL），因此不能
+    简单地按 owner 过滤所有试卷，否则日常卷会对普通用户全部消失。
+    """
+    queryset = DailyPaper.objects.all()
+    if not (getattr(user, "is_authenticated", False) and user.is_staff):
+        queryset = queryset.filter(
+            Q(source=DailyPaper.SOURCE_DAILY) | Q(owner=user)
+        )
+    if source is not None:
+        queryset = queryset.filter(source=source)
+    return queryset
+
+
 class TodayPaperView(RetrieveAPIView):
     """今日试卷：不存在返回 404 + 明确 code，供前端展示空态。
 
@@ -291,7 +308,10 @@ class TodayPaperView(RetrieveAPIView):
 
     def get_object(self):
         today = timezone.localdate()
-        queryset = DailyPaper.objects.filter(paper_date=today)
+        # 6.9.36：今日卷只能是日常卷，不能让当天生成的重练卷串入。
+        queryset = _visible_papers_for_user(
+            self.request.user, source=DailyPaper.SOURCE_DAILY
+        ).filter(paper_date=today)
         subject_id = self.request.query_params.get("subject")
         if subject_id not in (None, ""):
             if not str(subject_id).isdigit():
@@ -315,7 +335,9 @@ class TodayPaperView(RetrieveAPIView):
             return Response(data)
 
         papers = (
-            DailyPaper.objects.filter(paper_date=paper.paper_date)
+            DailyPaper.objects.filter(
+                paper_date=paper.paper_date, source=DailyPaper.SOURCE_DAILY
+            )
             .select_related("subject")
             .order_by("subject__id")
         )
@@ -336,21 +358,38 @@ class TodayPaperView(RetrieveAPIView):
 
 
 class PaperListView(ListAPIView):
-    """历史试卷列表：按日期倒序。"""
+    """历史试卷列表：按日期倒序。
+
+    6.9.36：普通用户不列出他人的重练卷；管理员保持全量。
+    """
 
     authentication_classes = [SessionAuthentication401]
     permission_classes = [IsAuthenticated]
     serializer_class = DailyPaperListSerializer
-    queryset = DailyPaper.objects.all().order_by("-paper_date")
+
+    def get_queryset(self):
+        return _visible_papers_for_user(self.request.user).order_by("-paper_date")
 
 
 class PaperDetailView(RetrieveAPIView):
-    """试卷详情：按主键查询，含题目快照（答案已脱敏）。"""
+    """试卷详情：按主键查询，含题目快照（答案已脱敏）。
+
+    6.9.36：他人重练卷返回 404（隐藏存在），日常卷仍全员共享。
+    """
 
     authentication_classes = [SessionAuthentication401]
     permission_classes = [IsAuthenticated]
     serializer_class = DailyPaperSerializer
-    queryset = DailyPaper.objects.prefetch_related("items").all()
+
+    def get_queryset(self):
+        return _visible_papers_for_user(self.request.user).prefetch_related("items")
+
+    def get_object(self):
+        paper = self.get_queryset().filter(pk=self.kwargs["pk"]).first()
+        if paper is None:
+            # 统一与答案/提交接口的 404 结构，且不泄露他人重练卷是否存在
+            raise NotFound({"code": "PAPER_NOT_FOUND", "detail": "试卷不存在"})
+        return paper
 
 
 class PaperAnswerView(APIView):
@@ -363,12 +402,18 @@ class PaperAnswerView(APIView):
     历史试卷解锁时间在生成时一次性固定，本接口只读取、不重算。
     6.9.2-F：登录用户可读取答案与解析；30 分钟时间锁对所有身份一致生效，
     判分结果只查询当前 request.user 自己的作答记录。
+    6.9.36：重练卷答案也按归属隔离；归属校验在时间锁之前，避免泄露锁状态。
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        paper = DailyPaper.objects.filter(pk=pk).prefetch_related("items").first()
+        paper = (
+            _visible_papers_for_user(request.user)
+            .filter(pk=pk)
+            .prefetch_related("items")
+            .first()
+        )
         if paper is None:
             return Response(
                 {"code": "PAPER_NOT_FOUND", "detail": "试卷不存在"},
@@ -437,13 +482,14 @@ class PaperSubmitView(APIView):
     重复提交同一题走 update_or_create，保证「试卷+题目+用户」唯一，
     不产生不一致记录。提交时间不受 30 分钟解锁限制（可先答后解锁）。
     6.9.2-F：登录用户均可提交；作答记录始终绑定 request.user。
+    6.9.36：只能向日常卷或自己的重练卷提交，杜绝跨用户写入错题池。
     """
 
     permission_classes = [IsAuthenticated]
 
     @transaction.atomic
     def post(self, request, pk):
-        paper = DailyPaper.objects.filter(pk=pk).first()
+        paper = _visible_papers_for_user(request.user).filter(pk=pk).first()
         if paper is None:
             return Response(
                 {"code": "PAPER_NOT_FOUND", "detail": "试卷不存在"},
