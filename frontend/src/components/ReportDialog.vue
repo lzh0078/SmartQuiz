@@ -2,7 +2,8 @@
   <el-dialog
     :model-value="modelValue"
     title="题目报错反馈"
-    width="480px"
+    class="report-dialog"
+    width="min(480px, 92vw)"
     @update:model-value="$emit('update:modelValue', $event)"
     @closed="resetForm"
   >
@@ -107,3 +108,61 @@ async function submit() {
   }
 }
 </script>
+
+<!-- 弹窗 teleport 到 body，scoped 样式对根元素不稳定，用非 scoped 规则限定在 .report-dialog 内 -->
+<style>
+/* 6.9.41：修复弹窗在窄屏固定 480px 导致的横向溢出/按钮被裁切；桌面端仍为 480px 不变 */
+.report-dialog.el-dialog {
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+}
+
+.report-dialog .el-dialog__body {
+  min-width: 0;
+}
+
+.report-dialog .el-form-item {
+  min-width: 0;
+}
+
+.report-dialog .el-form-item__content {
+  min-width: 0;
+}
+
+.report-dialog .el-select,
+.report-dialog .el-input,
+.report-dialog .el-textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.report-dialog .el-input__wrapper,
+.report-dialog .el-select__wrapper,
+.report-dialog .el-textarea__inner {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 480px) {
+  .report-dialog.el-dialog {
+    margin: 4vh auto 0 !important;
+  }
+
+  .report-dialog .el-dialog__header {
+    padding-right: 44px;
+  }
+
+  .report-dialog .el-dialog__footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .report-dialog .el-dialog__footer .el-button {
+    margin-left: 0;
+  }
+}
+</style>
