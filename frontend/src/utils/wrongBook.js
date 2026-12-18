@@ -3,6 +3,27 @@
  */
 
 /**
+ * ISO 时间 → 北京时间 "YYYY-MM-DD HH:mm"。
+ * 固定 Asia/Shanghai，不依赖设备/浏览器本地时区（6.9.37）。
+ */
+export function formatBeijingTime(value) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return String(value)
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(d)
+  const pick = (type) => parts.find((p) => p.type === type)?.value || ''
+  return `${pick('year')}-${pick('month')}-${pick('day')} ${pick('hour')}:${pick('minute')}`
+}
+
+/**
  * 把后端 summary.groups 归一化为展示用分组，补默认文案并识别未分类组。
  * 不修改原数组。
  */
@@ -11,7 +32,7 @@ export function normalizeGroups(groups) {
     ...g,
     knowledge_point_name: g.knowledge_point_name || '未分类知识点',
     subject_name: g.subject_name || '未分类',
-    last_wrong_at_label: g.last_wrong_at || '—',
+    last_wrong_at_label: formatBeijingTime(g.last_wrong_at),
   }))
 }
 

@@ -19,6 +19,7 @@ from .models import (
     Question,
     QuestionReport,
     Subject,
+    WrongQuestion,
 )
 from .auth_views import SessionAuthentication401
 from .answer_service import grade_answer
@@ -1018,7 +1019,8 @@ def _serialize_wrong_entry(entry):
 class WrongBookSummaryView(APIView):
     """GET /api/wrong-book/summary/：按知识点聚合当前用户错题。
 
-    每个知识点返回错题数 / 未掌握数 / 已掌握数 / 最近错误时间。
+    每个知识点返回错题数 / 未掌握数 / 已掌握数 / 最近错误时间（按知识点计数）；
+    顶层 total/unmastered_total/mastered_total 按唯一错题记录统计（6.9.37）。
     """
 
     authentication_classes = [SessionAuthentication401]
@@ -1026,8 +1028,12 @@ class WrongBookSummaryView(APIView):
 
     def get(self, request):
         groups = aggregate_by_knowledge_point(request.user)
-        unmastered_total = sum(g["unmastered"] for g in groups)
-        mastered_total = sum(g["mastered"] for g in groups)
+        # 6.9.37：汇总数字必须按 WrongQuestion 唯一记录统计。
+        # groups 内的 total/unmastered/mastered 仍是按知识点计数（一题多知识点会重复），
+        # 供按知识点重练使用，不能拿来当用户级错题总数。
+        entries = WrongQuestion.objects.filter(user=request.user)
+        unmastered_total = entries.filter(mastered_at__isnull=True).count()
+        mastered_total = entries.filter(mastered_at__isnull=False).count()
         return Response(
             {
                 "code": "WRONG_SUMMARY_OK",

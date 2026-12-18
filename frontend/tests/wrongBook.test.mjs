@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   normalizeGroups,
+  formatBeijingTime,
   firstActiveKnowledgePointId,
   buildRetestPayload,
   retestPaperRoute,
@@ -19,10 +20,17 @@ test('normalizeGroups 补默认文案且不改原数组', () => {
   assert.equal(input[0].knowledge_point_name, '') // 原数组未改
 })
 
-test('normalizeGroups 保留已有字段', () => {
-  const out = normalizeGroups([{ knowledge_point_id: 1, knowledge_point_name: '导数', subject_name: '数学', last_wrong_at: '2026-12-10' }])
+test('normalizeGroups 保留已有字段并把时间格式化为北京时间', () => {
+  const out = normalizeGroups([{ knowledge_point_id: 1, knowledge_point_name: '导数', subject_name: '数学', last_wrong_at: '2026-12-18T12:42:11.252418Z' }])
   assert.equal(out[0].knowledge_point_name, '导数')
-  assert.equal(out[0].last_wrong_at_label, '2026-12-10')
+  assert.equal(out[0].last_wrong_at_label, '2026-12-18 20:42')
+})
+
+test('formatBeijingTime 固定 Asia/Shanghai，不受设备时区影响', () => {
+  assert.equal(formatBeijingTime('2026-12-18T12:42:11Z'), '2026-12-18 20:42')
+  assert.equal(formatBeijingTime('2026-12-18T16:00:00Z'), '2026-12-19 00:00')
+  assert.equal(formatBeijingTime(null), '—')
+  assert.equal(formatBeijingTime('不是时间'), '不是时间')
 })
 
 test('firstActiveKnowledgePointId 取第一个有未掌握题的知识点', () => {
