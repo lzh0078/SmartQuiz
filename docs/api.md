@@ -34,7 +34,7 @@
 | `GET` | `/api/papers/` | 登录 | 历史卷列表 |
 | `GET` | `/api/papers/{id}/` | 登录 | 卷面（题干 + 选项，**不含答案**） |
 | `GET` | `/api/papers/{id}/answers/` | 登录 | 解锁前返回 `locked`；解锁后返回答案与解析 |
-| `POST` | `/api/papers/{id}/submit/` | 登录 | 提交作答 |
+| `POST` | `/api/papers/{id}/submit/` | 登录 | 提交作答（填空/解答题提交 `{"self_correct": true/false}` 自评对错，无需答案文本；选择/判断提交选项集合） |
 
 ## 导入（仅管理员）
 

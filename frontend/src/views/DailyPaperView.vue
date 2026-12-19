@@ -280,8 +280,22 @@
           </el-descriptions-item>
         </el-descriptions>
 
+        <!-- 6.9.46 填空/解答题：无需填写答案，由作答人自评对错 -->
+        <div v-if="isSelfJudged(detailItem)" class="options-block self-judge-block">
+          <div class="section-label">作答（请选择自评结果，无需填写答案）</div>
+          <el-radio-group
+            v-model="userSelfJudgments[detailItem.question_id]"
+            class="self-judge-group"
+          >
+            <el-radio-button :value="true">我答对了</el-radio-button>
+            <el-radio-button :value="false">我答错了</el-radio-button>
+          </el-radio-group>
+          <div class="self-judge-hint">
+            填空题 / 解答题由你自行判断对错，提交后按你的选择记录对错并沉淀错题本。
+          </div>
+        </div>
         <!-- 答题区（选项来自脱敏快照，不含正确标记） -->
-        <div v-if="detailItem.snapshot.options && detailItem.snapshot.options.length" class="options-block">
+        <div v-else-if="detailItem.snapshot.options && detailItem.snapshot.options.length" class="options-block">
           <template v-if="isMultipleChoice(detailItem)">
             <div class="section-label">作答（可多选，再点一次可取消）</div>
             <el-checkbox-group v-model="userSelections[detailItem.question_id]">
@@ -334,7 +348,7 @@
             <el-descriptions-item label="正确答案">
               <MathText :text="formatAnswerText(answerForQuestion(detailItem.question_id).answer)" inline />
             </el-descriptions-item>
-            <el-descriptions-item label="你的作答">
+            <el-descriptions-item :label="isSelfJudged(detailItem) ? '你的自评' : '你的作答'">
               {{ answerForQuestion(detailItem.question_id).submitted
                 ? (answerForQuestion(detailItem.question_id).is_correct ? '✔ 正确' : '✘ 错误')
                 : '未作答' }}
@@ -436,7 +450,8 @@ const submittedIds = ref([])    // 本次会话已成功提交的 question_id，
 const answerData = ref(null)          // 解锁后的答案接口响应
 const answerLockedInfo = ref(null)    // 未解锁信息（含 remaining_seconds）
 const userSelections = ref({})        // { question_id: 'A' } 单选/判断；{ question_id: ['A','C'] } 多选
-const userTexts = ref({})             // { question_id: '文本' } 填空/简答
+const userTexts = ref({})             // { question_id: '文本' } 仅保留给未知文本题型兼容
+const userSelfJudgments = ref({})     // 6.9.46：{ question_id: true/false } 填空/解答题自评对错
 const submitting = ref(false)
 const loadingAnswers = ref(false)
 const nowTs = ref(Date.now())         // 用于倒计时刷新
@@ -501,6 +516,12 @@ function isMultipleChoice(item) {
   return item?.snapshot?.question_type === 'multiple'
 }
 
+// 6.9.46：填空题 / 解答题不填答案文本，由作答人自评对错
+function isSelfJudged(item) {
+  const type = item?.snapshot?.question_type
+  return type === 'fill' || type === 'short_answer'
+}
+
 // 答案统一转成可显示的文本：选择型给出正确选项，填空/简答保留原文（含 LaTeX）
 function formatAnswerText(answer) {
   if (answer === null || answer === undefined) return '（无）'
@@ -525,6 +546,9 @@ function hasAnswer(qid) {
     return Array.isArray(sel) && sel.length > 0
   }
   if (type === 'single' || type === 'judgment') return !!userSelections.value[qid]
+  if (type === 'fill' || type === 'short_answer') {
+    return typeof userSelfJudgments.value[qid] === 'boolean'
+  }
   const txt = userTexts.value[qid]
   return typeof txt === 'string' && txt.trim().length > 0
 }
@@ -542,7 +566,9 @@ function initAnswerState(row) {
   } else if (typeof userSelections.value[qid] !== 'string') {
     userSelections.value[qid] = ''
   }
-  if (typeof userTexts.value[qid] !== 'string') userTexts.value[qid] = ''
+  if (!isSelfJudged(row) && typeof userTexts.value[qid] !== 'string') {
+    userTexts.value[qid] = ''
+  }
 }
 
 // 弹窗内切题：只换当前题，不清除任何已选/已输入答案
@@ -654,6 +680,10 @@ function restoreSavedAnswers(res) {
       userSelections.value[qid] = Object.keys(saved).filter(k => saved[k] === true)
     } else if (qitem.snapshot?.question_type === 'single' || qitem.snapshot?.question_type === 'judgment') {
       userSelections.value[qid] = Object.keys(saved).find(k => saved[k] === true) || ''
+    } else if (isSelfJudged(qitem)) {
+      // 6.9.46 自评记录回填；历史文本作答记录按服务端判分结果回填自评状态
+      if (typeof saved.self_correct === 'boolean') userSelfJudgments.value[qid] = saved.self_correct
+      else if (typeof it.is_correct === 'boolean') userSelfJudgments.value[qid] = it.is_correct
     } else {
       if (typeof saved.text === 'string') userTexts.value[qid] = saved.text
     }
@@ -714,8 +744,14 @@ function collectAnswers() {
         for (const key of sel) answer[key] = true
         out.push({ question_id: qid, answer })
       }
+    } else if (isSelfJudged(item)) {
+      // 6.9.46：填空/解答题提交自评对错（无需填写答案文本）
+      const selfCorrect = userSelfJudgments.value[qid]
+      if (typeof selfCorrect === 'boolean') {
+        out.push({ question_id: qid, answer: { self_correct: selfCorrect } })
+      }
     } else {
-      // 填空/简答：保持原有文本格式
+      // 其他文本题型兼容：保持原有文本格式
       const txt = userTexts.value[qid]
       if (txt && String(txt).trim()) out.push({ question_id: qid, answer: { text: txt } })
     }
@@ -781,6 +817,7 @@ function resetAnswerState() {
   answerLockedInfo.value = null
   userSelections.value = {}
   userTexts.value = {}
+  userSelfJudgments.value = {}
   submittedIds.value = []
   serverOffsetMs.value = 0
 }
@@ -1059,6 +1096,21 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: stretch;
   width: 100%;
+}
+
+/* 6.9.46 填空/解答题自评：按钮组保持横排，给出说明文字 */
+.options-block.self-judge-block :deep(.el-radio-group) {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  width: auto;
+}
+
+.self-judge-hint {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #909399;
 }
 
 /* el-radio / el-checkbox 本身就是 label：撑满整行，点空白处也能选中 */

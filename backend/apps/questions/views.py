@@ -509,6 +509,7 @@ class PaperSubmitView(APIView):
     不产生不一致记录。提交时间不受 30 分钟解锁限制（可先答后解锁）。
     6.9.2-F：登录用户均可提交；作答记录始终绑定 request.user。
     6.9.36：只能向日常卷或自己的重练卷提交，杜绝跨用户写入错题池。
+    6.9.46：填空/解答题接受 {"self_correct": true/false} 用户自评对错，无需填写答案文本。
     """
 
     permission_classes = [IsAuthenticated]

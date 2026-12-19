@@ -195,6 +195,9 @@ function formatAnswer(answer) {
   if (!answer) return '—'
   if (typeof answer === 'string') return answer
   if (Array.isArray(answer)) return answer.join('、')
+  if (typeof answer.self_correct === 'boolean') {
+    return answer.self_correct ? '自评：正确' : '自评：错误'
+  }
   const keys = Object.keys(answer).filter((k) => answer[k] === true)
   if (keys.length) return keys.join('、')
   if (answer.text !== undefined) return String(answer.text)
