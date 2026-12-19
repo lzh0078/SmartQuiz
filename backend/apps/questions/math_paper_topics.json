@@ -1,31 +1,378 @@
 {
-  "version": 1,
-  "total_slots": 10,
-  "topic_slots": [
-    {"key": "implicit_derivative", "label": "隐函数求导",
-     "knowledge_points": ["导数与微分"],
-     "keywords": ["隐函数", "由方程", "y=y(x)", "y＝y(x)", "dy/dx"],
-     "type_preference": ["short_answer", "fill", "single"]},
-    {"key": "derivative_applications", "label": "极值与单调性、凹凸性",
-     "knowledge_points": ["中值定理与导数应用"],
-     "keywords": ["极值", "单调", "凹凸", "拐点", "驻点", "最大值", "最小值"],
-     "type_preference": ["short_answer", "fill", "single"]},
-    {"key": "double_integral", "label": "二重积分",
-     "knowledge_points": ["二重积分"],
-     "keywords": ["二重积分", "∬", "dxdy", "积分区域"],
-     "type_preference": ["short_answer", "fill", "single"]},
-    {"key": "infinite_series", "label": "无穷级数",
-     "knowledge_points": ["级数"],
-     "keywords": ["级数", "幂级数", "收敛半径", "收敛域", "Σ", "敛散"],
-     "type_preference": ["short_answer", "fill", "single"]},
-    {"key": "linear_algebra", "label": "线性代数",
-     "knowledge_points": ["行列式与矩阵"],
-     "keywords": ["行列式", "矩阵", "特征值", "特征向量", "秩", "方程组"],
-     "type_preference": ["short_answer", "fill", "single"]},
-    {"key": "probability", "label": "概率论",
-     "knowledge_points": ["随机事件与概率", "随机变量及其分布", "随机变量的数字特征"],
-     "keywords": ["概率", "分布", "期望", "方差", "随机变量", "P("],
-     "type_preference": ["short_answer", "fill", "single"]}
-  ],
-  "extra_slots": {"count": 4, "type_preference": ["single", "fill"]}
+  "version": 2,
+  "profile": "math_shanxi_exam_19",
+  "source": "对齐 2021-2026 年山西省专升本《高等数学》真题结构：一、单项选择题 8×3=24 分；二、填空题 5×3=15 分；三、解答题 6 题=61 分；共 19 题 100 分。解答题 6 主题与近三年真题一致（隐函数求导、单调极值、二重积分、级数、概率、线性方程组）。",
+  "total_slots": 19,
+  "sections": [
+    {
+      "key": "single",
+      "label": "一、单项选择题",
+      "question_type": "single",
+      "slots": [
+        {
+          "key": "s_function",
+          "label": "函数概念与性质（定义域/奇偶性）",
+          "knowledge_points": [
+            "函数定义域与值域",
+            "函数概念与性质"
+          ],
+          "keywords": [],
+          "exclude_keywords": [],
+          "type_preference": [
+            "single"
+          ]
+        },
+        {
+          "key": "s_limit",
+          "label": "极限与连续（极限计算）",
+          "knowledge_points": [
+            "极限与连续"
+          ],
+          "keywords": [
+            "lim",
+            "极限"
+          ],
+          "exclude_keywords": [],
+          "type_preference": [
+            "single"
+          ]
+        },
+        {
+          "key": "s_continuity",
+          "label": "连续与可导（分段函数/连续求参数）",
+          "knowledge_points": [
+            "极限与连续"
+          ],
+          "keywords": [
+            "连续",
+            "可导",
+            "间断"
+          ],
+          "exclude_keywords": [
+            "lim",
+            "二元函数",
+            "f(x,y)"
+          ],
+          "type_preference": [
+            "single"
+          ]
+        },
+        {
+          "key": "s_derivative_calc",
+          "label": "导数与微分（导数定义/导数计算）",
+          "knowledge_points": [
+            "导数与微分"
+          ],
+          "keywords": [
+            "导数",
+            "求导",
+            "可导"
+          ],
+          "exclude_keywords": [
+            "微分方程",
+            "原函数"
+          ],
+          "type_preference": [
+            "single"
+          ]
+        },
+        {
+          "key": "s_derivative_tangent",
+          "label": "导数应用（切线/法线/变化率/可导性）",
+          "knowledge_points": [
+            "导数与微分"
+          ],
+          "keywords": [
+            "切线",
+            "法线",
+            "变化率",
+            "可导"
+          ],
+          "exclude_keywords": [
+            "微分方程"
+          ],
+          "type_preference": [
+            "single"
+          ]
+        },
+        {
+          "key": "s_derivative_app",
+          "label": "中值定理与导数应用（单调/凹凸/中值定理）",
+          "knowledge_points": [
+            "中值定理与导数应用"
+          ],
+          "keywords": [],
+          "exclude_keywords": [],
+          "type_preference": [
+            "single"
+          ]
+        },
+        {
+          "key": "s_integral",
+          "label": "积分（原函数/不定积分/定积分）",
+          "knowledge_points": [
+            "积分",
+            "不定积分",
+            "定积分及其应用"
+          ],
+          "keywords": [],
+          "exclude_keywords": [
+            "微分方程",
+            "∬",
+            "dxdy"
+          ],
+          "type_preference": [
+            "single"
+          ]
+        },
+        {
+          "key": "s_ode",
+          "label": "微分方程",
+          "knowledge_points": [
+            "微分方程",
+            "二阶常系数微分方程"
+          ],
+          "keywords": [],
+          "exclude_keywords": [],
+          "type_preference": [
+            "single"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "fill",
+      "label": "二、填空题",
+      "question_type": "fill",
+      "slots": [
+        {
+          "key": "f_integral",
+          "label": "积分计算（不定积分）",
+          "knowledge_points": [
+            "积分",
+            "不定积分"
+          ],
+          "keywords": [
+            "不定积分",
+            "原函数"
+          ],
+          "exclude_keywords": [
+            "微分方程"
+          ],
+          "type_preference": [
+            "fill"
+          ]
+        },
+        {
+          "key": "f_definite",
+          "label": "定积分及其应用（定积分计算/变上限积分）",
+          "knowledge_points": [
+            "定积分及其应用"
+          ],
+          "keywords": [],
+          "exclude_keywords": [
+            "面积",
+            "围成",
+            "所围",
+            "不定积分",
+            "微分方程"
+          ],
+          "type_preference": [
+            "fill"
+          ]
+        },
+        {
+          "key": "f_area",
+          "label": "定积分应用（平面图形面积/旋转体体积）",
+          "knowledge_points": [
+            "定积分及其应用"
+          ],
+          "keywords": [
+            "面积",
+            "围成",
+            "所围"
+          ],
+          "exclude_keywords": [
+            "∬",
+            "dxdy",
+            "二重积分",
+            "微分方程"
+          ],
+          "type_preference": [
+            "fill"
+          ]
+        },
+        {
+          "key": "f_multivar",
+          "label": "多元函数与偏导数（定义域/全微分）",
+          "knowledge_points": [
+            "多元函数",
+            "偏导数与全微分"
+          ],
+          "keywords": [],
+          "exclude_keywords": [
+            "二重积分",
+            "∬",
+            "dxdy",
+            "积分区域",
+            "积分次序",
+            "微分方程"
+          ],
+          "type_preference": [
+            "fill"
+          ]
+        },
+        {
+          "key": "f_probability",
+          "label": "概率论（随机变量/数学期望）",
+          "knowledge_points": [
+            "随机变量的数字特征",
+            "随机事件与概率",
+            "随机变量及其分布"
+          ],
+          "keywords": [],
+          "exclude_keywords": [],
+          "type_preference": [
+            "fill"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "short_answer",
+      "label": "三、解答题",
+      "question_type": "short_answer",
+      "slots": [
+        {
+          "key": "implicit_derivative",
+          "label": "隐函数/参数方程求导",
+          "knowledge_points": [
+            "导数与微分"
+          ],
+          "keywords": [
+            "隐函数",
+            "由方程",
+            "所确定",
+            "y=y(x)",
+            "y＝y(x)",
+            "dy/dx"
+          ],
+          "exclude_keywords": [
+            "微分方程"
+          ],
+          "type_preference": [
+            "short_answer",
+            "fill",
+            "single"
+          ]
+        },
+        {
+          "key": "derivative_applications",
+          "label": "极值与单调性、凹凸性",
+          "knowledge_points": [
+            "中值定理与导数应用"
+          ],
+          "keywords": [
+            "极值",
+            "单调",
+            "凹凸",
+            "拐点",
+            "驻点",
+            "最大值",
+            "最小值"
+          ],
+          "exclude_keywords": [],
+          "type_preference": [
+            "short_answer",
+            "fill",
+            "single"
+          ]
+        },
+        {
+          "key": "double_integral",
+          "label": "二重积分",
+          "knowledge_points": [
+            "二重积分"
+          ],
+          "keywords": [
+            "二重积分",
+            "∬",
+            "dxdy",
+            "积分区域"
+          ],
+          "exclude_keywords": [],
+          "type_preference": [
+            "short_answer",
+            "fill",
+            "single"
+          ]
+        },
+        {
+          "key": "infinite_series",
+          "label": "无穷级数",
+          "knowledge_points": [
+            "级数"
+          ],
+          "keywords": [
+            "级数",
+            "幂级数",
+            "收敛半径",
+            "收敛域",
+            "Σ",
+            "敛散"
+          ],
+          "exclude_keywords": [],
+          "type_preference": [
+            "short_answer",
+            "fill",
+            "single"
+          ]
+        },
+        {
+          "key": "probability",
+          "label": "概率论",
+          "knowledge_points": [
+            "随机事件与概率",
+            "随机变量及其分布",
+            "随机变量的数字特征"
+          ],
+          "keywords": [
+            "概率",
+            "分布",
+            "期望",
+            "方差",
+            "随机变量",
+            "P("
+          ],
+          "exclude_keywords": [],
+          "type_preference": [
+            "short_answer",
+            "fill",
+            "single"
+          ]
+        },
+        {
+          "key": "linear_algebra",
+          "label": "线性代数",
+          "knowledge_points": [
+            "行列式与矩阵"
+          ],
+          "keywords": [
+            "行列式",
+            "矩阵",
+            "特征值",
+            "特征向量",
+            "秩",
+            "方程组"
+          ],
+          "exclude_keywords": [],
+          "type_preference": [
+            "short_answer",
+            "fill",
+            "single"
+          ]
+        }
+      ]
+    }
+  ]
 }

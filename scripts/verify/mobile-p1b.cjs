@@ -99,7 +99,7 @@ async function seedLongFormulaPaper(page) {
         answer_unlock_at: new Date(Date.now() - 60000).toISOString(),
         question_count: 3, status: 'ready', source: 'daily',
         subject_id: 1, subject_name: '数学', owner: null,
-        selection_report: { profile: 'math_6_topics', total_reused: 0 },
+        selection_report: { profile: 'math_shanxi_exam_19', total_reused: 0 },
         items: LONG_FORMULAS,
       }),
     })

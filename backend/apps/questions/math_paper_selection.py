@@ -1,4 +1,4 @@
-"""数学每日卷「6 主题槽 + 4 附加题」抽题算法（6.9.27）。
+"""数学每日卷「8 单选 + 5 填空 + 6 解答」抽题算法（6.9.27 初版 6 主题 + 4 附加；6.9.45 对齐山西真题 19 题）。
 
 本模块是纯逻辑：不依赖 Django ORM，不写数据库。输入为题源列表与近 30 天
 已用 ID 集合，输出选题顺序、缺槽报告与可追溯的 selection_report。随机源可
@@ -6,27 +6,51 @@
 
 与 paper_selection.py 的关系
     C 语言及其余学科仍走 paper_selection.select_paper_questions 的
-    6/10/4 难度配比；本模块只在 subject.name == "数学" 的日常卷启用。
+    6/10/4 难度配比（20 题）；本模块只在 subject.name == "数学" 的日常卷启用。
 
-主题配置
-    配置来自同目录 math_paper_topics.json，知识点按「名称」匹配（不硬编码
-    ID，环境间 ID 不同）。关键词用于在知识点内进一步收窄；关键词为空时
-    退化为整知识点。配置读不到或格式非法一律抛 MathTopicConfigError，
-    绝不静默回退到旧难度配比逻辑。
+试卷结构（对齐 2021-2026 年山西省专升本《高等数学》真题，19 题 100 分）
+    一、单项选择题 8 题（slot 1-8）
+    二、填空题     5 题（slot 9-13）
+    三、解答题     6 题（slot 14-19）：隐函数求导、极值与单调性、二重积分、
+                   无穷级数、概率论、线性代数（与近三年真题解答题主题一致）
+    每节内每个槽位对应一个考点范围（知识点按名称 + 可选关键词/排除词收窄）。
+
+配置
+    配置来自同目录 math_paper_topics.json（version=2，sections 分组）。
+    知识点按「名称」匹配（不硬编码 ID，环境间 ID 不同）。关键词用于在知识点
+    内进一步收窄；排除词用于把某类题让给相邻槽位（如填空题把「面积」题让给
+    面积槽）。配置读不到或格式非法一律抛 MathTopicConfigError，绝不静默回退
+    到旧难度配比逻辑。
+
+槽位筛选规则
+    kp_candidates = 命中该槽任一 knowledge_points 的候选题。
+    keywords 非空：内容命中任一关键词 → 收窄；全不命中 → 记 keyword_miss，
+                   退回整 KP 候选（不减少候选）。
+    exclude_keywords 非空：剔除内容命中任一排除词的题；若剔除后为空 →
+                   记 keyword_miss 并放弃剔除（保留剔除前候选）。
+    排除词只对客观题槽位使用；解答题槽位不使用排除词。
 
 selection_report 字段含义（给人和前端看，不只给内部 id）
-    profile:            固定为 "math_6_topics"，标明本卷采用的出题模式。
-    degraded:           bool，存在主题缺槽或附加题不足时为 True。
-    missing_slots:      没有落到任何题目的主题 key 列表。
-    slots:              6 个主题槽的明细，顺序即卷面顺序。每项含：
-        slot            卷面位置（1..6）
-        topic           主题 key（与配置一致）
-        label           主题中文名（与配置一致）
+    profile:            固定为 "math_shanxi_exam_19"，标明本卷采用的出题模式。
+    degraded:           bool，存在缺槽时为 True。
+    missing_slots:      没有落到任何题目的槽位 key 列表。
+    keyword_miss_slots: 关键词未命中或排除后为空、退回整 KP 的槽位 key 列表。
+    sections:           按卷面顺序的三节明细：
+        key             single / fill / short_answer
+        label           节标题（如「一、单项选择题」）
+        required        该节槽位数（8 / 5 / 6）
+        selected        该节实际命中数
+        slots           该节槽位明细列表（字段同下方 slots 条目）
+    slots:              全部 19 个槽位的扁平明细，顺序即卷面顺序。每项含：
+        slot            卷面题号（1..19）
+        section         single / fill / short_answer
+        topic           槽位 key（与配置一致）
+        label           考点中文名（与配置一致）
         question_id     命中的题目 ID；缺槽时为 None
-        question_type   short_answer / fill / single；缺槽时为 None
+        question_type   single / fill / short_answer；缺槽时为 None
         matched_by      "keyword"（关键词命中）或 "knowledge_point"
-                        （整 KP / 关键词未命中回退）
-        fallback_level  在 type_preference 中的降级层级，0=首选短答；
+                        （整 KP / 无关键词 / 关键词未命中回退）
+        fallback_level  在 type_preference 中的降级层级，0=首选题型；
                         缺槽时为 None
         reused          bool，是否复用了近 30 天已用过的题
         reuse_reason    复用原因（未复用为空串）
@@ -34,18 +58,16 @@ selection_report 字段含义（给人和前端看，不只给内部 id）
         missing         bool，是否缺槽
         missing_reason  缺槽原因；非缺槽为空串
         keywords_used   实际用于收窄的关键词（空表示整 KP）
-    extras:             4 道附加题明细（slot / question_id / question_type /
-                        matched_by / fallback_level / reused / reuse_reason /
-                        difficulty）。fallback_level=0 表示直接从附加池抽。
-    keyword_miss_slots: 关键词未命中、退回整知识点的主题 key 列表。
-    extras_missing:     附加题实际缺少数（题源不足时 > 0）。
-    reused_total:       主题槽 + 附加题中复用题的总数。
-    total_slots:        配置声明的目标卷面题量。
+        exclude_keywords_used 实际用于剔除的排除词（空表示不剔除）
+    reused_total:       19 个槽位中复用题的总数。
+    total_slots:        配置声明的目标卷面题量（19）。
 
 降级阶梯
-    每个主题按 type_preference 依次尝试 short_answer -> fill -> single。
+    客观题槽位（单选/填空）type_preference 只有本节题型，题源不足时该槽
+    标记 missing，不会用别的题型冒充。
+    解答题 6 个主题槽按 type_preference 依次尝试 short_answer -> fill -> single。
     同一题型内先取近 30 天未用过的题；不足时才从已用题中取，并标记 reused。
-    三级都无候选时该槽位标记 missing，绝不会跨主题借题凑数。
+    所有题型都无候选时该槽位标记 missing，绝不跨槽位借题凑数。
 """
 
 import copy
@@ -56,17 +78,24 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
-PROFILE_NAME = "math_6_topics"
+PROFILE_NAME = "math_shanxi_exam_19"
 MATH_SUBJECT_NAME = "数学"
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "math_paper_topics.json"
+CONFIG_VERSION = 2
 
 VALID_QUESTION_TYPES = frozenset(
     {"single", "multiple", "judgment", "fill", "short_answer"}
 )
+SECTION_TYPES = ("single", "fill", "short_answer")
+SECTION_SHORT_LABELS = {
+    "single": "选择题",
+    "fill": "填空题",
+    "short_answer": "解答题",
+}
 
 
 class MathTopicConfigError(Exception):
-    """数学主题配置缺失、无法解析或格式非法。"""
+    """数学试卷配置缺失、无法解析或格式非法。"""
 
 
 def _normalize_name(value):
@@ -75,81 +104,118 @@ def _normalize_name(value):
     return re.sub(r"\s+", " ", value).strip().casefold()
 
 
-def validate_config(config):
-    """校验主题配置结构，非法时抛 MathTopicConfigError。"""
-    if not isinstance(config, dict):
-        raise MathTopicConfigError("数学主题配置顶层必须是 JSON 对象")
+def _is_str_list(value, allow_empty=True):
+    if not isinstance(value, list):
+        return False
+    if not allow_empty and not value:
+        return False
+    return all(isinstance(item, str) and item.strip() for item in value)
 
-    if config.get("version") != 1 or isinstance(config.get("version"), bool):
-        raise MathTopicConfigError("数学主题配置 version 必须为整数 1")
+
+def _validate_slot(slot, prefix, seen_keys, section_type):
+    if not isinstance(slot, dict):
+        raise MathTopicConfigError("%s 必须是对象" % prefix)
+
+    key = slot.get("key")
+    if not isinstance(key, str) or not key.strip():
+        raise MathTopicConfigError("%s.key 必须是非空字符串" % prefix)
+    if key in seen_keys:
+        raise MathTopicConfigError("%s.key 重复：%s" % (prefix, key))
+    seen_keys.add(key)
+
+    if not isinstance(slot.get("label"), str) or not slot["label"].strip():
+        raise MathTopicConfigError("%s.label 必须是非空字符串" % prefix)
+
+    names = slot.get("knowledge_points")
+    if not _is_str_list(names, allow_empty=False):
+        raise MathTopicConfigError(
+            "%s.knowledge_points 必须是非空字符串数组" % prefix
+        )
+
+    if "keywords" in slot and not _is_str_list(slot.get("keywords")):
+        raise MathTopicConfigError("%s.keywords 必须是字符串数组" % prefix)
+
+    if "exclude_keywords" in slot and not _is_str_list(slot.get("exclude_keywords")):
+        raise MathTopicConfigError("%s.exclude_keywords 必须是字符串数组" % prefix)
+
+    types = slot.get("type_preference")
+    if (
+        not isinstance(types, list)
+        or not types
+        or not all(item in VALID_QUESTION_TYPES for item in types)
+    ):
+        raise MathTopicConfigError(
+            "%s.type_preference 必须是非空且合法的题型数组" % prefix
+        )
+    if types[0] != section_type:
+        raise MathTopicConfigError(
+            "%s.type_preference 首选题型必须是本节题型 %s" % (prefix, section_type)
+        )
+
+
+def validate_config(config):
+    """校验试卷配置结构，非法时抛 MathTopicConfigError。"""
+    if not isinstance(config, dict):
+        raise MathTopicConfigError("数学试卷配置顶层必须是 JSON 对象")
+
+    version = config.get("version")
+    if isinstance(version, bool) or version != CONFIG_VERSION:
+        raise MathTopicConfigError(
+            "数学试卷配置 version 必须为整数 %d" % CONFIG_VERSION
+        )
+
+    if not isinstance(config.get("profile"), str) or not config["profile"].strip():
+        raise MathTopicConfigError("数学试卷配置 profile 必须是非空字符串")
 
     total_slots = config.get("total_slots")
     if isinstance(total_slots, bool) or not isinstance(total_slots, int) or total_slots < 1:
-        raise MathTopicConfigError("数学主题配置 total_slots 必须为正整数")
+        raise MathTopicConfigError("数学试卷配置 total_slots 必须为正整数")
 
-    topic_slots = config.get("topic_slots")
-    if not isinstance(topic_slots, list) or not topic_slots:
-        raise MathTopicConfigError("数学主题配置 topic_slots 必须是非空数组")
+    sections = config.get("sections")
+    if not isinstance(sections, list) or not sections:
+        raise MathTopicConfigError("数学试卷配置 sections 必须是非空数组")
 
     seen_keys = set()
-    for index, slot in enumerate(topic_slots, start=1):
-        prefix = "topic_slots[%d]" % index
-        if not isinstance(slot, dict):
+    seen_sections = set()
+    slot_count = 0
+    for index, section in enumerate(sections, start=1):
+        prefix = "sections[%d]" % index
+        if not isinstance(section, dict):
             raise MathTopicConfigError("%s 必须是对象" % prefix)
 
-        key = slot.get("key")
-        if not isinstance(key, str) or not key.strip():
-            raise MathTopicConfigError("%s.key 必须是非空字符串" % prefix)
-        if key in seen_keys:
+        key = section.get("key")
+        if key not in SECTION_TYPES:
+            raise MathTopicConfigError(
+                "%s.key 必须是 %s 之一" % (prefix, "/".join(SECTION_TYPES))
+            )
+        if key in seen_sections:
             raise MathTopicConfigError("%s.key 重复：%s" % (prefix, key))
-        seen_keys.add(key)
+        seen_sections.add(key)
 
-        if not isinstance(slot.get("label"), str) or not slot["label"].strip():
+        if not isinstance(section.get("label"), str) or not section["label"].strip():
             raise MathTopicConfigError("%s.label 必须是非空字符串" % prefix)
 
-        names = slot.get("knowledge_points")
-        if not isinstance(names, list) or not names or not all(
-            isinstance(name, str) and name.strip() for name in names
-        ):
+        section_type = section.get("question_type")
+        if section_type != key:
             raise MathTopicConfigError(
-                "%s.knowledge_points 必须是非空字符串数组" % prefix
+                "%s.question_type 必须与 key(%s) 一致" % (prefix, key)
             )
 
-        keywords = slot.get("keywords")
-        if not isinstance(keywords, list) or not all(
-            isinstance(word, str) and word.strip() for word in keywords
-        ):
-            raise MathTopicConfigError("%s.keywords 必须是字符串数组" % prefix)
-
-        types = slot.get("type_preference")
-        if (
-            not isinstance(types, list)
-            or not types
-            or not all(item in VALID_QUESTION_TYPES for item in types)
-        ):
-            raise MathTopicConfigError(
-                "%s.type_preference 必须是非空且合法的题型数组" % prefix
+        slots = section.get("slots")
+        if not isinstance(slots, list) or not slots:
+            raise MathTopicConfigError("%s.slots 必须是非空数组" % prefix)
+        for slot_index, slot in enumerate(slots, start=1):
+            _validate_slot(
+                slot,
+                "%s.slots[%d]" % (prefix, slot_index),
+                seen_keys,
+                section_type,
             )
+        slot_count += len(slots)
 
-    extra_slots = config.get("extra_slots")
-    if not isinstance(extra_slots, dict):
-        raise MathTopicConfigError("数学主题配置 extra_slots 必须是对象")
-    count = extra_slots.get("count")
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-        raise MathTopicConfigError("extra_slots.count 必须为非负整数")
-    extra_types = extra_slots.get("type_preference")
-    if (
-        not isinstance(extra_types, list)
-        or not all(item in VALID_QUESTION_TYPES for item in extra_types)
-    ):
+    if total_slots != slot_count:
         raise MathTopicConfigError(
-            "extra_slots.type_preference 必须是合法的题型数组"
-        )
-
-    if total_slots != len(topic_slots) + count:
-        raise MathTopicConfigError(
-            "total_slots(%d) 必须等于主题槽数(%d) + 附加题数(%d)"
-            % (total_slots, len(topic_slots), count)
+            "total_slots(%d) 必须等于各节槽位数之和(%d)" % (total_slots, slot_count)
         )
     return config
 
@@ -158,13 +224,13 @@ def validate_config(config):
 def _load_and_validate(path_str):
     path = Path(path_str)
     if not path.is_file():
-        raise MathTopicConfigError("数学主题配置文件不存在：%s" % path)
+        raise MathTopicConfigError("数学试卷配置文件不存在：%s" % path)
     try:
         with path.open("r", encoding="utf-8") as handle:
             config = json.load(handle)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise MathTopicConfigError(
-            "数学主题配置无法解析：%s（%s）" % (path, exc)
+            "数学试卷配置无法解析：%s（%s）" % (path, exc)
         ) from exc
     validate_config(config)
     return config
@@ -176,7 +242,7 @@ def clear_config_cache():
 
 
 def load_math_topic_config(path=None):
-    """读取并校验数学主题配置；返回深拷贝，调用方修改不影响缓存。"""
+    """读取并校验数学试卷配置；返回深拷贝，调用方修改不影响缓存。"""
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
     return copy.deepcopy(_load_and_validate(str(config_path)))
 
@@ -199,6 +265,55 @@ def _candidate_fields(item):
     }
 
 
+def _contains_any(content, words):
+    norm_content = _normalize_name(content)
+    for word in words:
+        if word in content or _normalize_name(word) in norm_content:
+            return True
+    return False
+
+
+def _slot_candidates(normalized, slot):
+    """按槽位配置筛选候选，返回 (候选列表, matched_by, keyword_miss, kp_hit_count)。"""
+    kp_names = {_normalize_name(name) for name in slot["knowledge_points"]}
+    kp_candidates = [
+        item
+        for item in normalized
+        if kp_names & {_normalize_name(name) for name in item["knowledge_points"]}
+    ]
+    keywords = list(slot.get("keywords") or [])
+    exclude_keywords = list(slot.get("exclude_keywords") or [])
+
+    pool = kp_candidates
+    matched_by = "knowledge_point"
+    keyword_miss = False
+
+    if keywords:
+        hits = [
+            item for item in pool if _contains_any(item["content"], keywords)
+        ]
+        if hits:
+            pool = hits
+            matched_by = "keyword"
+        else:
+            keyword_miss = True
+
+    if exclude_keywords and pool:
+        kept = [
+            item
+            for item in pool
+            if not _contains_any(item["content"], exclude_keywords)
+        ]
+        if len(kept) != len(pool):
+            if kept:
+                pool = kept
+            else:
+                # 全部被排除 → 放弃剔除，保留整池，并记录关键词未生效
+                keyword_miss = True
+
+    return pool, matched_by, keyword_miss, len(kp_candidates)
+
+
 def _pick_from_pool(pool, used, excluded, rng):
     """题型内先取未用过，再取复用；返回 (题, reused, reason)。"""
     fresh = [
@@ -219,13 +334,13 @@ def _pick_from_pool(pool, used, excluded, rng):
 def select_math_paper_questions(
     candidates, recently_used_ids, config=None, rng=None
 ):
-    """按数学 6 主题 + 4 附加题规则选题。
+    """按数学「8 单选 + 5 填空 + 6 解答」标准卷规则选题。
 
     参数:
         candidates: 数学 approved 题列表，元素需含 id/content/question_type/
                     difficulty/knowledge_points（知识点「名称」列表）。
         recently_used_ids: 近 30 天已用题目 ID 集合。
-        config: 已校验的主题配置 dict；None 时从 JSON 文件加载。
+        config: 已校验的试卷配置 dict；None 时从 JSON 文件加载。
         rng: 随机源，需提供 choice(population)；默认 random.Random()。
 
     返回 dict:
@@ -239,120 +354,87 @@ def select_math_paper_questions(
     normalized = [_candidate_fields(item) for item in (candidates or [])]
     normalized = [item for item in normalized if item["id"] is not None]
 
-    slots_report = []
+    flat_slots = []
+    sections_report = []
     missing_slots = []
     keyword_miss_slots = []
     selected = []
     selected_ids = set()
     reused_total = 0
+    slot_number = 0
 
-    # ---- 第 1~6 题：固定主题槽 ------------------------------------------
-    for index, topic in enumerate(config["topic_slots"], start=1):
-        slot_key = topic["key"]
-        kp_names = {_normalize_name(name) for name in topic["knowledge_points"]}
-        kp_candidates = [
-            item for item in normalized
-            if kp_names & {_normalize_name(name) for name in item["knowledge_points"]}
-        ]
-
-        keywords = list(topic.get("keywords") or [])
-        matched_by = "knowledge_point"
-        if keywords:
-            normalized_keywords = [(_normalize_name(word), word) for word in keywords]
-            keyword_hits = [
-                item for item in kp_candidates
-                if any(
-                    word in item["content"] or norm in _normalize_name(item["content"])
-                    for norm, word in normalized_keywords
-                )
-            ]
-            if keyword_hits:
-                matched_by = "keyword"
-                candidates_for_slot = keyword_hits
-            else:
-                keyword_miss_slots.append(slot_key)
-                candidates_for_slot = kp_candidates
-        else:
-            candidates_for_slot = kp_candidates
-
-        picked = None
-        fallback_level = None
-        reused = False
-        reuse_reason = ""
-        for level, question_type in enumerate(topic["type_preference"]):
-            pool = [
-                item for item in candidates_for_slot
-                if item["question_type"] == question_type
-            ]
-            picked, reused, reuse_reason = _pick_from_pool(pool, used, selected_ids, rng)
-            if picked is not None:
-                fallback_level = level
-                break
-
-        entry = {
-            "slot": index,
-            "topic": slot_key,
-            "label": topic["label"],
-            "question_id": None,
-            "question_type": None,
-            "matched_by": matched_by,
-            "fallback_level": fallback_level,
-            "reused": reused,
-            "reuse_reason": reuse_reason,
-            "difficulty": None,
-            "missing": picked is None,
-            "missing_reason": "",
-            "keywords_used": keywords,
-        }
-
-        if picked is None:
-            missing_slots.append(slot_key)
-            entry["missing_reason"] = (
-                "该知识点无 approved 题"
-                if not kp_candidates
-                else "该主题各题型均无可用候选"
+    for section in config["sections"]:
+        section_entries = []
+        for slot in section["slots"]:
+            slot_number += 1
+            pool, matched_by, keyword_miss, kp_hit_count = _slot_candidates(
+                normalized, slot
             )
-        else:
-            entry["question_id"] = picked["id"]
-            entry["question_type"] = picked["question_type"]
-            entry["difficulty"] = picked["difficulty"]
-            selected.append(picked)
-            selected_ids.add(picked["id"])
-            if reused:
-                reused_total += 1
+            if keyword_miss:
+                keyword_miss_slots.append(slot["key"])
 
-        slots_report.append(entry)
+            picked = None
+            fallback_level = None
+            reused = False
+            reuse_reason = ""
+            for level, question_type in enumerate(slot["type_preference"]):
+                type_pool = [
+                    item for item in pool
+                    if item["question_type"] == question_type
+                ]
+                picked, reused, reuse_reason = _pick_from_pool(
+                    type_pool, used, selected_ids, rng
+                )
+                if picked is not None:
+                    fallback_level = level
+                    break
 
-    # ---- 第 7~10 题：附加题（single/fill），不因主题缺槽而少抽 ----------
-    extras_report = []
-    extra_config = config["extra_slots"]
-    extra_types = set(extra_config["type_preference"])
-    extra_pool = [item for item in normalized if item["question_type"] in extra_types]
-    extras_missing = 0
-    for offset in range(extra_config["count"]):
-        picked, reused, reuse_reason = _pick_from_pool(
-            extra_pool, used, selected_ids, rng
-        )
-        slot_number = len(config["topic_slots"]) + offset + 1
-        if picked is None:
-            extras_missing += 1
-            continue
-        selected.append(picked)
-        selected_ids.add(picked["id"])
-        if reused:
-            reused_total += 1
-        extras_report.append(
-            {
+            entry = {
                 "slot": slot_number,
-                "question_id": picked["id"],
-                "question_type": picked["question_type"],
-                "matched_by": "extra_pool",
-                "fallback_level": 0,  # 附加题直接从 single/fill 池抽，无主题降级
+                "section": section["key"],
+                "topic": slot["key"],
+                "label": slot["label"],
+                "question_id": None,
+                "question_type": None,
+                "matched_by": matched_by,
+                "fallback_level": fallback_level,
                 "reused": reused,
                 "reuse_reason": reuse_reason,
-                "difficulty": picked["difficulty"],
+                "difficulty": None,
+                "missing": picked is None,
+                "missing_reason": "",
+                "keywords_used": list(slot.get("keywords") or []),
+                "exclude_keywords_used": list(slot.get("exclude_keywords") or []),
+            }
+
+            if picked is None:
+                missing_slots.append(slot["key"])
+                entry["missing_reason"] = (
+                    "该知识点无 approved 题"
+                    if not kp_hit_count
+                    else "该主题各题型均无可用候选"
+                )
+            else:
+                entry["question_id"] = picked["id"]
+                entry["question_type"] = picked["question_type"]
+                entry["difficulty"] = picked["difficulty"]
+                selected.append(picked)
+                selected_ids.add(picked["id"])
+                if reused:
+                    reused_total += 1
+
+            section_entries.append(entry)
+
+        sections_report.append(
+            {
+                "key": section["key"],
+                "label": section["label"],
+                "required": len(section["slots"]),
+                "selected": sum(1 for entry in section_entries if not entry["missing"]),
+                "slots": section_entries,
             }
         )
+        flat_slots.extend(section_entries)
 
     by_difficulty = {}
     for item in selected:
@@ -360,23 +442,33 @@ def select_math_paper_questions(
         by_difficulty.setdefault(key, {"selected": 0})["selected"] += 1
 
     report = {
-        "profile": PROFILE_NAME,
-        "degraded": bool(missing_slots) or extras_missing > 0,
+        "profile": config.get("profile") or PROFILE_NAME,
+        "degraded": bool(missing_slots),
         "missing_slots": missing_slots,
-        "slots": slots_report,
-        "extras": extras_report,
         "keyword_miss_slots": keyword_miss_slots,
-        "extras_missing": extras_missing,
-        "reused_total": reused_total,
         "total_slots": config["total_slots"],
+        "total_selected": len(selected),
+        "total_missing": len(missing_slots),
+        "reused_total": reused_total,
+        "sections": sections_report,
+        "slots": flat_slots,
     }
 
-    total_missing = len(missing_slots) + extras_missing
-    message = "数学主题模式抽取 %d 题" % len(selected)
+    section_parts = [
+        "%s %d/%d"
+        % (
+            SECTION_SHORT_LABELS.get(section["key"], section["key"]),
+            section["selected"],
+            section["required"],
+        )
+        for section in sections_report
+    ]
+    message = "数学标准卷抽取 %d 题（%s）" % (
+        len(selected),
+        "、".join(section_parts),
+    )
     if missing_slots:
-        message += "；缺槽主题：%s" % "、".join(missing_slots)
-    if extras_missing:
-        message += "；附加题缺 %d 题" % extras_missing
+        message += "；缺槽：%s" % "、".join(missing_slots)
     if reused_total:
         message += "；复用近 30 天题目 %d 道（已明确标记）" % reused_total
 
@@ -386,7 +478,7 @@ def select_math_paper_questions(
         "selection_report": report,
         "by_difficulty": by_difficulty,
         "total_selected": len(selected),
-        "total_missing": total_missing,
+        "total_missing": len(missing_slots),
         "total_reused": reused_total,
         "message": message,
     }

@@ -56,7 +56,7 @@ function longPaper() {
     subject_id: 1,
     subject_name: '数学',
     owner: null,
-    selection_report: { profile: 'math_6_topics', total_reused: 0 },
+    selection_report: { profile: 'math_shanxi_exam_19', total_reused: 0 },
     papers: [{ id: 9, paper_date: today, question_count: 3, status: 'ready', subject_id: 1 }],
     items: [base(101, 0, 'single'), base(102, 1, 'fill'), base(103, 2, 'single')],
   }
