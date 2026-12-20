@@ -15,6 +15,7 @@ from .views import (
     ImportPreviewView,
     KnowledgePointListView,
     KnowledgePointViewSet,
+    LearningStatsView,
     PaperAnswerView,
     PaperDetailView,
     PaperGenerateView,
@@ -161,4 +162,6 @@ urlpatterns = [
         PracticeGradeView.as_view(),
         name="practice-grade",
     ),
+    # 6.9.53 学习统计（登录用户；只读）
+    path("stats/overview/", LearningStatsView.as_view(), name="stats-overview"),
 ]

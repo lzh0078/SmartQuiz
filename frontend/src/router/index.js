@@ -46,6 +46,13 @@ const routes = [
         meta: { requiresAuth: true },
       },
       {
+        // 6.9.53 学习统计：正确率趋势 / 薄弱知识点 / 错题重练进度
+        path: 'stats',
+        name: 'Stats',
+        component: () => import('../views/StatsView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
         path: 'practice/:id(\\d+)',
         name: 'PracticeRun',
         component: () => import('../views/PracticeRunView.vue'),

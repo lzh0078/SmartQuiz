@@ -68,6 +68,13 @@ from .wrong_book_service import (
     list_wrong_questions,
     record_answer,
 )
+from .stats_service import (
+    TREND_DEFAULT_DAYS,
+    TREND_MAX_DAYS,
+    WEAK_DEFAULT_LIMIT,
+    WEAK_MAX_LIMIT,
+    build_learning_stats,
+)
 from .serializers import (
     DailyPaperListSerializer,
     DailyPaperSerializer,
@@ -1725,3 +1732,55 @@ class PracticeGradeView(APIView):
                 "explanation": snapshot.get("explanation", ""),
             }
         )
+
+
+# ---------------------------------------------------------------------------
+# 6.9.53 学习统计：正确率趋势 / 薄弱知识点 / 错题重练进度（只读）
+# ---------------------------------------------------------------------------
+
+
+def _bounded_int_param(params, key, default, minimum, maximum):
+    """读取并校验整数查询参数；缺省返回 default，越界/非法一律 400。"""
+    raw = params.get(key)
+    if raw in (None, ""):
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValidationError({key: "必须为整数"})
+    if value < minimum or value > maximum:
+        raise ValidationError({key: "须在 %d-%d 之间" % (minimum, maximum)})
+    return value
+
+
+class LearningStatsView(APIView):
+    """GET /api/stats/overview/：当前用户的学习统计总览（只读）。
+
+    查询参数：
+      - days：趋势天数，1-30，默认 14；
+      - weak_limit：返回的薄弱知识点条数，1-20，默认 5。
+
+    返回 overview（累计作答/正确率/连续学习天数）、range（区间汇总）、
+    trend（逐日作答数与正确率，含无作答日期）、weak_points（按正确率升序的
+    薄弱知识点）、review_progress（错题掌握与重练进度）。
+    """
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        days = _bounded_int_param(
+            request.query_params, "days", TREND_DEFAULT_DAYS, 1, TREND_MAX_DAYS
+        )
+        weak_limit = _bounded_int_param(
+            request.query_params,
+            "weak_limit",
+            WEAK_DEFAULT_LIMIT,
+            1,
+            WEAK_MAX_LIMIT,
+        )
+        payload = build_learning_stats(
+            request.user, days=days, weak_limit=weak_limit
+        )
+        payload["code"] = "LEARNING_STATS_OK"
+        return Response(payload)

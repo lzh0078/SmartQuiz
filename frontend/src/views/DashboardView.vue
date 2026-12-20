@@ -268,6 +268,9 @@ async function refreshAll() {
       <el-button plain @click="$router.push('/practice')">
         专项练习
       </el-button>
+      <el-button plain @click="$router.push('/stats')">
+        学习统计
+      </el-button>
     </el-card>
   </div>
 </template>

@@ -2,7 +2,10 @@
   <div class="wrong-book-page">
     <div class="page-header">
       <h2 class="page-title">错题本</h2>
-      <el-button :loading="loading" @click="loadSummary">刷新</el-button>
+      <div class="header-actions">
+        <el-button plain @click="$router.push('/stats')">学习统计</el-button>
+        <el-button :loading="loading" @click="loadSummary">刷新</el-button>
+      </div>
     </div>
 
     <div class="overview">
@@ -284,6 +287,10 @@ onMounted(loadSummary)
   margin: 0;
   font-size: 20px;
   font-weight: 600;
+}
+.header-actions {
+  display: flex;
+  gap: 8px;
 }
 .overview {
   display: flex;

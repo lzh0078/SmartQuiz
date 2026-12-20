@@ -11,6 +11,8 @@ export const baseMenuItems = [
   { title: '错题本', path: '/wrong-book', icon: 'Tickets' },
   // 6.9.52：专项练习（筛选/自选组卷，逐题作答即时反馈）；窄屏底部 tab 仍取前 3 项
   { title: '专项练习', path: '/practice', icon: 'EditPen' },
+  // 6.9.53：学习统计（正确率趋势 / 薄弱知识点 / 错题重练进度）
+  { title: '学习统计', path: '/stats', icon: 'TrendCharts' },
   // 6.9.42：普通用户查看本人反馈处理进度
   { title: '我的反馈', path: '/my-feedback', icon: 'ChatLineSquare' },
 ]
