@@ -16,6 +16,10 @@ import {
   formatBatchRow,
   formatPreviewErrors,
 } from '../utils/importRegistration'
+import {
+  formatBatchNearDuplicates,
+  formatPreviewNearDuplicates,
+} from '../utils/nearDuplicate'
 
 const subjects = ref([])
 const subjectId = ref('')
@@ -39,6 +43,8 @@ const detailLoading = ref(false)
 const detailBatch = ref(null)
 
 const errorRows = computed(() => formatPreviewErrors(preview.value?.errors || []))
+const nearRows = computed(() => formatPreviewNearDuplicates(preview.value?.near_duplicates || []))
+const nearCount = computed(() => Number(preview.value?.near_duplicate || 0))
 const canApply = computed(() => canConfirmImport({
   previewed: previewed.value,
   previewOk: previewOk.value,
@@ -143,6 +149,8 @@ const failedItems = computed(() => {
   return items.filter((item) => item && item.status === 'failed')
 })
 
+const nearItems = computed(() => formatBatchNearDuplicates(detailBatch.value?.report?.items || []))
+
 onMounted(async () => {
   await Promise.all([loadSubjects(), loadBatches()])
 })
@@ -212,6 +220,10 @@ onMounted(async () => {
         <div class="stat-item"><span class="stat-label">可导入</span><strong>{{ preview.ok }}</strong></div>
         <div class="stat-item"><span class="stat-label">重复</span><strong>{{ preview.duplicate }}</strong></div>
         <div class="stat-item"><span class="stat-label">失败</span><strong>{{ preview.invalid }}</strong></div>
+        <div class="stat-item">
+          <span class="stat-label">近似提示</span>
+          <strong :class="{ 'near-count': nearCount > 0 }" data-testid="near-count">{{ nearCount }}</strong>
+        </div>
       </div>
 
       <el-table v-if="errorRows.length" :data="errorRows" size="small" border class="error-table">
@@ -226,6 +238,32 @@ onMounted(async () => {
         show-icon
         :closable="false"
       />
+
+      <div v-if="nearRows.length" class="near-section">
+        <el-alert
+          :title="`近似题提示：${nearCount} 行新题与已有题或同批题高度相似（仅供参考，不拦截导入）`"
+          type="warning"
+          show-icon
+          :closable="false"
+        />
+        <el-table :data="nearRows" size="small" border class="near-table">
+          <el-table-column prop="line" label="行号" width="60" />
+          <el-table-column prop="content" label="导入题目" min-width="160" show-overflow-tooltip />
+          <el-table-column prop="target" label="相似题目" width="100" />
+          <el-table-column prop="matchContent" label="相似题目内容" min-width="160" show-overflow-tooltip />
+          <el-table-column label="相似度" width="140">
+            <template #default="scope">
+              <span>{{ scope.row.similarityText }}</span>
+              <el-tag v-if="scope.row.identical" size="small" type="info" class="near-tag">题面一致</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="答案" width="110">
+            <template #default="scope">
+              <el-tag size="small" :type="scope.row.answerTone">{{ scope.row.answerLabel }}</el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
     </el-card>
 
     <el-card class="section-card">
@@ -294,7 +332,20 @@ onMounted(async () => {
           <el-table-column prop="reason" label="失败原因" min-width="260" />
           <el-table-column prop="snippet" label="题干片段" min-width="240" />
         </el-table>
-        <el-empty v-else-if="detailBatch" description="本批次没有失败行" />
+        <el-empty
+          v-else-if="detailBatch && !nearItems.length"
+          description="本批次没有失败行"
+        />
+        <div v-if="nearItems.length" class="detail-near">
+          <p class="detail-near-title">近似题提示（{{ nearItems.length }} 条，仅供参考）</p>
+          <el-table :data="nearItems" size="small" border>
+            <el-table-column prop="line" label="行号" width="70" />
+            <el-table-column prop="target" label="相似题目" width="110" />
+            <el-table-column prop="matchContent" label="相似题目内容" min-width="200" />
+            <el-table-column prop="similarityText" label="相似度" width="90" />
+            <el-table-column prop="answerLabel" label="答案" width="110" />
+          </el-table>
+        </div>
       </div>
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
@@ -356,6 +407,29 @@ onMounted(async () => {
 .result-card,
 .import-error {
   margin-top: 16px;
+}
+.near-count {
+  color: #e6a23c;
+}
+.near-section {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.near-table {
+  margin-top: 4px;
+}
+.near-tag {
+  margin-left: 6px;
+}
+.detail-near {
+  margin-top: 16px;
+}
+.detail-near-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #606266;
 }
 .apply-row {
   display: flex;

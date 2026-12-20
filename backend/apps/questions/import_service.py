@@ -21,6 +21,12 @@ from pathlib import Path
 
 from django.db import transaction
 
+from .duplication_service import (
+    DEFAULT_THRESHOLD,
+    answer_skeleton,
+    build_bank_index,
+    question_skeleton,
+)
 from .models import (
     ImportBatch,
     KnowledgePoint,
@@ -36,6 +42,12 @@ CHOICE_TYPES = {"single", "multiple", "judgment"}
 TEXT_TYPES = {"fill", "short_answer"}
 ALLOWED_TYPES = CHOICE_TYPES | TEXT_TYPES
 MAX_KP_PER_QUESTION = 3
+
+# 6.9.54 导入时近似题提示：每行最多带出的相似已入库题数；trace 里保留的题干长度
+NEAR_MATCH_TOP = 3
+NEAR_CONTENT_LIMIT = 120
+NEAR_REPORT_LIMIT = 20
+
 
 # 6.9.25 上传硬限制（在内存里解析，绝不写临时文件）
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -381,12 +393,15 @@ def execute_import(
     source_filename="",
     mode="apply",
     log=None,
+    near_check=True,
+    near_threshold=DEFAULT_THRESHOLD,
 ):
     """CLI/API 共用的核心执行器。
 
     valid_rows: [(line_no, raw_line, prepared)]；invalid_rows: [(line_no, snippet, reason)]。
     dry_run=True 只计算不写库（preview）；False 每 chunk_size 行一个事务。
     log: 可选的可调用对象（CLI 传 stdout.write），用于打印逐行与规则明细。
+    near_check=True 时对新题做近似查重提示（6.9.54，只提示不拦截，不改 status）。
     """
     emit = log if callable(log) else (lambda *_args, **_kwargs: None)
 
@@ -409,6 +424,11 @@ def execute_import(
             )
 
     existing_keys = build_existing_keys()
+    near_index = (
+        build_bank_index(threshold=near_threshold)
+        if near_check and valid_rows
+        else None
+    )
     existing_kp_names = {}
     for kp in KnowledgePoint.objects.all().only("subject", "name"):
         name = unicodedata.normalize("NFKC", kp.subject.name).strip()
@@ -425,6 +445,7 @@ def execute_import(
         "total": len(valid_rows) + len(invalid_rows),
         "success": 0, "duplicate": 0, "failed": 0,
         "kp_created": 0, "kp_attached": 0, "no_kp": 0,
+        "near_duplicate": 0,
     }
     write_failures = []
 
@@ -477,6 +498,45 @@ def execute_import(
                     f"DUPLICATE {trace['original_content'][:40]}"
                 )
             return None
+
+        # 6.9.54 近似查重：精确判重没拦住的新题，再和已入库题 / 本批已计划题比骨架相似度。
+        # 只写入 trace 与计数，不改 status、不拦截导入（供人工复核）。
+        if near_index is not None:
+            skeleton = question_skeleton(prepared["stored_content"], prepared["options"])
+            answer_skel = answer_skeleton(prepared["answer"])
+            matches = near_index.query(
+                skeleton, top=NEAR_MATCH_TOP, answer_skeleton=answer_skel,
+            )
+            if matches:
+                counters["near_duplicate"] += 1
+                trace["near_duplicates"] = [
+                    {
+                        "question_id": match["question_id"],
+                        "similarity": match["similarity"],
+                        "content_identical": match["content_identical"],
+                        "answer_similarity": match["answer_similarity"],
+                        "answer_status": match["answer_status"],
+                        "content": str(match.get("content") or "")[:NEAR_CONTENT_LIMIT],
+                        "origin": match["origin"],
+                        "line_no": match.get("line_no"),
+                        "subject_name": match["subject_name"],
+                        "question_type": match["question_type"],
+                    }
+                    for match in matches
+                ]
+            near_index.add(
+                f"line:{line_no}",
+                skeleton,
+                answer_skel,
+                meta={
+                    "id": f"line:{line_no}",
+                    "subject_name": name,
+                    "question_type": question_type,
+                    "content": prepared["stored_content"],
+                    "origin": "batch",
+                    "line_no": line_no,
+                },
+            )
 
         counters["success"] += 1
         new_kp_names = [
@@ -642,6 +702,26 @@ def render_report(result, emit=None):
     valid_count = counters["success"] + counters["duplicate"]
     rate = result["summary"]["kp_hit_rate"]
     emit(f"知识点挂接率: {valid_count - counters['no_kp']}/{valid_count} = {rate:.1f}%")
+    near_count = counters.get("near_duplicate", 0)
+    if near_count:
+        emit(f"近似题提示: {near_count} 行（与已有题高度相似，不拦截导入，建议人工复核）")
+        emitted = 0
+        for item in result["items"]:
+            for match in item.get("near_duplicates") or []:
+                if emitted >= NEAR_REPORT_LIMIT:
+                    break
+                target = (
+                    f"本批第{match['line_no']}行" if match.get("origin") == "batch"
+                    else f"#{match.get('question_id')}"
+                )
+                emit(
+                    f"  {item.get('line_no')} → {target} 相似度={match.get('similarity')} "
+                    f"答案={'一致' if match.get('answer_status') == 'same' else match.get('answer_status')} "
+                    f"{str(item.get('original_content') or '')[:40]}"
+                )
+                emitted += 1
+        if emitted >= NEAR_REPORT_LIMIT:
+            emit(f"  ... 其余近似提示见批次明细")
 
     rules_by_subject = result["rules_by_subject"]
     if rules_by_subject and not result["no_kp_option"]:
@@ -686,15 +766,34 @@ def preview_import(rows, subject, user):
         mode="preview",
     )
     counters = result["counters"]
+    near_rows = []
+    for item in result["items"]:
+        for match in item.get("near_duplicates") or []:
+            near_rows.append({
+                "line": item.get("line_no"),
+                "content": str(item.get("original_content") or "")[:60],
+                "question_id": match.get("question_id"),
+                "similarity": match.get("similarity"),
+                "content_identical": bool(match.get("content_identical")),
+                "answer_status": match.get("answer_status"),
+                "answer_similarity": match.get("answer_similarity"),
+                "match_content": str(match.get("content") or "")[:60],
+                "origin": match.get("origin") or "bank",
+                "match_line": match.get("line_no"),
+                "subject_name": match.get("subject_name") or "",
+                "question_type": match.get("question_type") or "",
+            })
     return {
         "total": counters["total"],
         "ok": counters["success"],
         "duplicate": counters["duplicate"],
         "invalid": len(invalid_rows),
+        "near_duplicate": counters.get("near_duplicate", 0),
         "errors": [
             {"line": line_no, "reason": reason, "snippet": snippet}
             for line_no, snippet, reason in invalid_rows
         ],
+        "near_duplicates": near_rows,
         "sample": [
             {
                 "line": item.get("line_no"),
@@ -728,5 +827,6 @@ def apply_import(rows, subject, user, chunk_size=50, source_filename="", batch_n
         "success": counters["success"],
         "duplicate": counters["duplicate"],
         "failed": counters["failed"],
+        "near_duplicate": counters.get("near_duplicate", 0),
         "batch_id": result["batch_id"],
     }

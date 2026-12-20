@@ -39,6 +39,10 @@ class Command(BaseCommand):
             "--chunk-size", type=int, default=50,
             help="每批提交题数（默认 50）；每批一个 atomic，失败批回滚后继续",
         )
+        parser.add_argument(
+            "--skip-near-check", action="store_true",
+            help="跳过近似题查重提示（6.9.54，默认开启；只提示不拦截导入）",
+        )
 
     def handle(self, *args, **options):
         # Windows 默认 GBK 控制台下，题干里的 ∛ / LaTeX 等字符会让
@@ -72,6 +76,7 @@ class Command(BaseCommand):
                 chunk_size=max(1, options["chunk_size"]),
                 source_filename=path.name,
                 log=self.stdout.write,
+                near_check=not options["skip_near_check"],
             )
         except (ImportInputError, ValueError) as exc:
             raise CommandError(str(exc))

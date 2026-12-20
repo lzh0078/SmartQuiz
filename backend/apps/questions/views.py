@@ -1233,7 +1233,8 @@ class ImportPreviewView(APIView):
         stats = preview_import(rows, subject, request.user)
         _audit_import(
             "import_preview", request, uploaded.name, stats["total"],
-            f"ok={stats['ok']} duplicate={stats['duplicate']} invalid={stats['invalid']}",
+            f"ok={stats['ok']} duplicate={stats['duplicate']} invalid={stats['invalid']} "
+            f"near={stats.get('near_duplicate', 0)}",
             status.HTTP_200_OK, subject,
         )
         return Response({"code": "PREVIEW_OK", **stats})
@@ -1296,7 +1297,8 @@ class ImportApplyView(APIView):
         _audit_import(
             "import_apply", request, uploaded.name, result["total"],
             f"success={result['success']} duplicate={result['duplicate']} "
-            f"failed={result['failed']} batch={result['batch_id']}",
+            f"failed={result['failed']} near={result.get('near_duplicate', 0)} "
+            f"batch={result['batch_id']}",
             status.HTTP_201_CREATED, subject,
         )
         return Response({"code": "IMPORT_OK", **result}, status=status.HTTP_201_CREATED)
