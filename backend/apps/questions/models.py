@@ -431,9 +431,11 @@ class DailyPaper(models.Model):
     ]
     SOURCE_DAILY = "daily"
     SOURCE_RETEST = "retest"
+    SOURCE_PRACTICE = "practice"
     SOURCE_CHOICES = [
         (SOURCE_DAILY, "日常卷"),
         (SOURCE_RETEST, "重练卷"),
+        (SOURCE_PRACTICE, "练习卷"),
     ]
 
     paper_date = models.DateField("试卷日期")

@@ -21,6 +21,9 @@ from .views import (
     PaperListView,
     PaperStatusView,
     PaperSubmitView,
+    PracticeGradeView,
+    PracticePaperView,
+    PracticeQuestionListView,
     MyQuestionReportDetailView,
     MyQuestionReportListView,
     PaperRuleDetailView,
@@ -146,4 +149,16 @@ urlpatterns = [
     path("wrong-book/summary/", WrongBookSummaryView.as_view(), name="wrong-book-summary"),
     path("wrong-book/items/", WrongBookItemsView.as_view(), name="wrong-book-items"),
     path("wrong-book/retest/", WrongBookRetestView.as_view(), name="wrong-book-retest"),
+    # 6.9.52 专项练习（登录用户；组卷 + 逐题即时反馈）
+    path(
+        "practice/questions/",
+        PracticeQuestionListView.as_view(),
+        name="practice-questions",
+    ),
+    path("practice/papers/", PracticePaperView.as_view(), name="practice-papers"),
+    path(
+        "practice/papers/<int:pk>/grade/",
+        PracticeGradeView.as_view(),
+        name="practice-grade",
+    ),
 ]

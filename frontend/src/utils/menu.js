@@ -9,6 +9,8 @@ export const baseMenuItems = [
   { title: '首页', path: '/', icon: 'House' },
   { title: '每日试卷', path: '/daily-paper', icon: 'Document' },
   { title: '错题本', path: '/wrong-book', icon: 'Tickets' },
+  // 6.9.52：专项练习（筛选/自选组卷，逐题作答即时反馈）；窄屏底部 tab 仍取前 3 项
+  { title: '专项练习', path: '/practice', icon: 'EditPen' },
   // 6.9.42：普通用户查看本人反馈处理进度
   { title: '我的反馈', path: '/my-feedback', icon: 'ChatLineSquare' },
 ]

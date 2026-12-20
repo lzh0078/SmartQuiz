@@ -39,6 +39,19 @@ const routes = [
         meta: { requiresAuth: true },
       },
       {
+        // 6.9.52 专项练习：组卷页 + 逐题作答页（登录用户可见）
+        path: 'practice',
+        name: 'Practice',
+        component: () => import('../views/PracticeView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
+        path: 'practice/:id(\\d+)',
+        name: 'PracticeRun',
+        component: () => import('../views/PracticeRunView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
         // 6.9.42 我的反馈：普通用户查看本人反馈处理进度
         path: 'my-feedback',
         name: 'MyFeedback',
