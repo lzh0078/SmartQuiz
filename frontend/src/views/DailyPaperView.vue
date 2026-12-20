@@ -1,6 +1,6 @@
 <template>
   <div class="page-container">
-    <el-card>
+    <el-card class="paper-card">
       <template #header>
         <div class="header-row">
           <span class="page-title">每日试卷</span>
@@ -101,75 +101,187 @@
 
       <!-- 试卷内容 -->
       <template v-if="currentPaper">
-        <div class="paper-meta">
-          <el-descriptions :column="3" border size="small">
-            <el-descriptions-item label="试卷日期">{{ currentPaper.paper_date }}</el-descriptions-item>
-            <el-descriptions-item label="生成时间">{{ formatTime(currentPaper.generated_at) }}</el-descriptions-item>
-            <el-descriptions-item label="题目数量">{{ currentPaper.question_count }} 题</el-descriptions-item>
-          </el-descriptions>
-        </div>
-
-        <div class="difficulty-tags">
-          <el-tag type="success">简单 {{ difficultyCount(1) }} 题</el-tag>
-          <el-tag type="warning">中等 {{ difficultyCount(2) }} 题</el-tag>
-          <el-tag type="danger">困难 {{ difficultyCount(3) }} 题</el-tag>
-          <el-tag v-if="reusedCount > 0" type="info">含 {{ reusedCount }} 道近 30 天复用题</el-tag>
-        </div>
-
-        <el-table
-          class="paper-desktop-table"
-          :data="currentPaper.items"
-          border
-          stripe
-          style="width: 100%"
-          @row-click="openDetail"
-        >
-          <el-table-column prop="order" label="序号" width="70" align="center">
-            <template #default="{ row }">{{ row.order + 1 }}</template>
-          </el-table-column>
-          <el-table-column label="难度" width="90" align="center">
-            <template #default="{ row }">
-              <el-tag :type="difficultyTagType(row.difficulty)" size="small">
-                {{ difficultyLabel(row.difficulty) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="题型" width="100" align="center">
-            <template #default="{ row }">{{ typeLabel(row.snapshot.question_type) }}</template>
-          </el-table-column>
-          <el-table-column label="题干" min-width="320">
-            <template #default="{ row }">
-              <span class="content-cell"><MathText :text="row.snapshot.content" inline /></span>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="90" align="center">
-            <template #default="{ row }">
-              <el-button link type="primary" @click.stop="openDetail(row)">详情</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <!-- 移动端卡片列表：竖屏下替代过宽表格，整卡可点击进入答题 -->
-        <div class="mobile-paper-list">
-          <div
-            v-for="row in currentPaper.items"
-            :key="row.question_id"
-            class="mobile-paper-card"
-            @click="openDetail(row)"
-          >
-            <div class="mobile-card-head">
-              <span class="mobile-card-no">第 {{ row.order + 1 }} 题</span>
-              <el-tag :type="difficultyTagType(row.difficulty)" size="small">
-                {{ difficultyLabel(row.difficulty) }}
-              </el-tag>
-              <span class="mobile-card-type">{{ typeLabel(row.snapshot.question_type) }}</span>
+        <!-- 6.9.47 桌面端：整卷平铺，只显示题干与作答区，整份试卷提交一次 -->
+        <div v-if="!isNarrow" class="paper-sheet">
+          <div class="sheet-toolbar">
+            <div class="sheet-toolbar-left">
+              <span class="sheet-date">{{ currentPaper.paper_date }}</span>
+              <span v-if="currentPaper.subject_name" class="sheet-subject">{{ currentPaper.subject_name }}</span>
+              <span class="sheet-count">共 {{ currentPaper.question_count }} 题</span>
             </div>
-            <div class="mobile-card-content"><MathText :text="row.snapshot.content" inline /></div>
-            <div class="mobile-card-action">
-              <el-button type="primary" size="small" @click.stop="openDetail(row)">作答/详情</el-button>
+            <div class="sheet-toolbar-right">
+              <el-tag :type="isUnlocked ? 'success' : 'warning'" effect="plain">
+                {{ isUnlocked ? '答案已解锁' : '答案锁定中' }}
+              </el-tag>
+              <span v-if="!isUnlocked && currentPaper.answer_unlock_at" class="unlock-countdown">
+                剩余 {{ remainingLabel }}
+              </span>
+              <el-button link type="primary" :loading="loadingAnswers" @click="tryLoadAnswers">刷新状态</el-button>
+            </div>
+          </div>
+          <div v-if="answerLockedInfo && !isUnlocked" class="sheet-lock-hint">
+            {{ answerLockedInfo.detail }}
+          </div>
+
+          <div class="exam-sheet">
+            <section
+              v-for="(item, idx) in currentPaper.items"
+              :key="item.question_id"
+              class="exam-question"
+            >
+              <div class="exam-q-main">
+                <div class="exam-q-no">{{ idx + 1 }}.</div>
+                <div class="exam-q-content">
+                  <div class="exam-q-stem"><MathText :text="item.snapshot.content" /></div>
+
+                  <!-- 填空/解答题：自评对错 -->
+                  <div v-if="isSelfJudged(item)" class="options-block exam-options self-judge-block">
+                    <el-radio-group
+                      v-model="userSelfJudgments[item.question_id]"
+                      :disabled="paperSubmitted"
+                      class="self-judge-group exam-self-judge"
+                    >
+                      <el-radio-button :value="true">我答对了</el-radio-button>
+                      <el-radio-button :value="false">我答错了</el-radio-button>
+                    </el-radio-group>
+                  </div>
+                  <!-- 选择题 -->
+                  <div
+                    v-else-if="item.snapshot.options && item.snapshot.options.length"
+                    class="options-block exam-options"
+                  >
+                    <template v-if="isMultipleChoice(item)">
+                      <el-checkbox-group
+                        v-model="userSelections[item.question_id]"
+                        :disabled="paperSubmitted"
+                      >
+                        <div
+                          v-for="opt in item.snapshot.options"
+                          :key="opt.label"
+                          class="option-row"
+                        >
+                          <el-checkbox :value="opt.label">{{ opt.label }}. <MathText :text="opt.content" inline /></el-checkbox>
+                        </div>
+                      </el-checkbox-group>
+                    </template>
+                    <template v-else>
+                      <el-radio-group
+                        v-model="userSelections[item.question_id]"
+                        :disabled="paperSubmitted"
+                      >
+                        <div
+                          v-for="opt in item.snapshot.options"
+                          :key="opt.label"
+                          class="option-row"
+                        >
+                          <el-radio :value="opt.label">{{ opt.label }}. <MathText :text="opt.content" inline /></el-radio>
+                        </div>
+                      </el-radio-group>
+                    </template>
+                  </div>
+                  <!-- 其他文本题型兼容 -->
+                  <div v-else class="options-block exam-options">
+                    <el-input
+                      v-model="userTexts[item.question_id]"
+                      type="textarea"
+                      :rows="3"
+                      :disabled="paperSubmitted"
+                      placeholder="请输入你的答案"
+                    />
+                  </div>
+                </div>
+                <el-tooltip
+                  :content="isAuthenticated ? '题目有问题？点此反馈' : '请先登录后再反馈'"
+                  placement="top"
+                >
+                  <el-button
+                    text
+                    type="warning"
+                    size="small"
+                    :icon="Warning"
+                    :disabled="!isAuthenticated"
+                    class="exam-report-btn"
+                    @click="openReport(item.question_id)"
+                  >报错</el-button>
+                </el-tooltip>
+              </div>
+
+              <!-- 解锁后的答案与解析：随题目内联显示 -->
+              <div v-if="isUnlocked && answerForQuestion(item.question_id)" class="exam-answer-block">
+                <div class="exam-answer-row">
+                  <span class="exam-answer-label">答案</span>
+                  <span class="exam-answer-value">
+                    <MathText :text="formatAnswerText(answerForQuestion(item.question_id).answer)" inline />
+                  </span>
+                </div>
+                <div class="exam-answer-row">
+                  <span class="exam-answer-label">{{ isSelfJudged(item) ? '自评' : '作答' }}</span>
+                  <span
+                    class="exam-answer-value"
+                    :class="answerForQuestion(item.question_id).is_correct ? 'is-correct' : 'is-wrong'"
+                  >
+                    {{ answerForQuestion(item.question_id).submitted
+                      ? (answerForQuestion(item.question_id).is_correct ? '✔ 正确' : '✘ 错误')
+                      : '未作答' }}
+                  </span>
+                </div>
+                <div class="exam-answer-row">
+                  <span class="exam-answer-label">解析</span>
+                  <span class="exam-answer-value">
+                    <MathText :text="cleanExplanation(answerForQuestion(item.question_id).explanation) || '（无）'" inline />
+                  </span>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- 整卷一次提交 -->
+          <div class="paper-submit-bar">
+            <div class="paper-submit-info">
+              <span class="paper-progress">已答 {{ answeredCount }} / {{ detailCount }} 题</span>
+              <span v-if="paperSubmitted" class="paper-submitted-flag">试卷已提交</span>
+              <span v-else class="paper-submit-tip">整份试卷只需提交一次，提交后仍可修改</span>
+            </div>
+            <div class="paper-submit-actions">
+              <template v-if="paperSubmitted">
+                <el-button size="large" @click="paperSubmitted = false">修改作答</el-button>
+                <el-button type="success" size="large" disabled>已提交</el-button>
+              </template>
+              <el-button
+                v-else
+                type="primary"
+                size="large"
+                class="paper-submit-btn"
+                :loading="submitting"
+                @click="handleSubmit"
+              >提交试卷</el-button>
             </div>
           </div>
         </div>
+
+        <!-- 移动端：保持卡片列表 + 答题弹窗 -->
+        <template v-else>
+          <div class="mobile-paper-list">
+            <div
+              v-for="row in currentPaper.items"
+              :key="row.question_id"
+              class="mobile-paper-card"
+              @click="openDetail(row)"
+            >
+              <div class="mobile-card-head">
+                <span class="mobile-card-no">第 {{ row.order + 1 }} 题</span>
+                <el-tag :type="difficultyTagType(row.difficulty)" size="small">
+                  {{ difficultyLabel(row.difficulty) }}
+                </el-tag>
+                <span class="mobile-card-type">{{ typeLabel(row.snapshot.question_type) }}</span>
+              </div>
+              <div class="mobile-card-content"><MathText :text="row.snapshot.content" inline /></div>
+              <div class="mobile-card-action">
+                <el-button type="primary" size="small" @click.stop="openDetail(row)">作答/详情</el-button>
+              </div>
+            </div>
+          </div>
+        </template>
       </template>
 
       <!-- 空态：有试卷容量但当前日期无试卷 -->
@@ -216,6 +328,10 @@
             <span class="nav-position">第 {{ detailIndex + 1 }} / {{ detailCount }} 题</span>
             <span class="nav-progress">已答 {{ answeredCount }}/{{ detailCount }}</span>
             <span v-if="isSubmitted(detailItem.question_id)" class="nav-submitted">本题已提交</span>
+            <span v-if="paperSubmitted" class="nav-submitted">
+              试卷已提交
+              <el-button link type="primary" size="small" @click="paperSubmitted = false">修改作答</el-button>
+            </span>
           </div>
           <div class="nav-grid">
             <button
@@ -285,6 +401,7 @@
           <div class="section-label">作答（请选择自评结果，无需填写答案）</div>
           <el-radio-group
             v-model="userSelfJudgments[detailItem.question_id]"
+            :disabled="paperSubmitted"
             class="self-judge-group"
           >
             <el-radio-button :value="true">我答对了</el-radio-button>
@@ -298,7 +415,7 @@
         <div v-else-if="detailItem.snapshot.options && detailItem.snapshot.options.length" class="options-block">
           <template v-if="isMultipleChoice(detailItem)">
             <div class="section-label">作答（可多选，再点一次可取消）</div>
-            <el-checkbox-group v-model="userSelections[detailItem.question_id]">
+            <el-checkbox-group v-model="userSelections[detailItem.question_id]" :disabled="paperSubmitted">
               <div
                 v-for="opt in detailItem.snapshot.options"
                 :key="opt.label"
@@ -310,7 +427,7 @@
           </template>
           <template v-else>
             <div class="section-label">作答（选择一项）</div>
-            <el-radio-group v-model="userSelections[detailItem.question_id]">
+            <el-radio-group v-model="userSelections[detailItem.question_id]" :disabled="paperSubmitted">
               <div
                 v-for="opt in detailItem.snapshot.options"
                 :key="opt.label"
@@ -327,6 +444,7 @@
             v-model="userTexts[detailItem.question_id]"
             type="textarea"
             :rows="3"
+            :disabled="paperSubmitted"
             placeholder="请输入你的答案"
           />
         </div>
@@ -334,11 +452,6 @@
         <!-- 锁定期间无法恢复已保存作答的明确提示（不绕过答案锁） -->
         <div v-if="!isUnlocked" class="restore-notice">
           答案锁定期间无法查看或恢复已保存作答；解锁后点击「刷新状态」可回填你此前提交的答案。未提交的选择仅在本次页面会话中保留，重新打开试卷会清空。
-        </div>
-
-        <!-- 桌面：提交按钮留在内容流中；窄屏改由 #footer 承载，避免 sticky 压住选项 -->
-        <div v-if="!isNarrow" class="submit-row">
-          <el-button type="primary" :loading="submitting" @click="handleSubmit">提交本题作答</el-button>
         </div>
 
         <!-- 解锁后的答案与解析 -->
@@ -367,14 +480,14 @@
       </template>
       <template #footer>
         <div class="dialog-footer">
-          <!-- 窄屏：提交按钮移入 footer（天然位于滚动体之外），不再 sticky 遮挡选项 -->
+          <!-- 6.9.47：整份试卷只需提交一次（提交已作答的全部题目） -->
           <el-button
-            v-if="isNarrow"
             type="primary"
             class="submit-row footer-submit"
             :loading="submitting"
+            :disabled="paperSubmitted"
             @click="handleSubmit"
-          >提交本题作答</el-button>
+          >{{ paperSubmitted ? '已提交' : '提交试卷' }}</el-button>
           <el-button @click="detailVisible = false">关闭</el-button>
           <div class="footer-nav">
             <el-button :disabled="detailIndex <= 0" @click="goToQuestion(detailIndex - 1)">← 上一题</el-button>
@@ -392,7 +505,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Warning } from '@element-plus/icons-vue'
 import MathText from '../components/MathText.vue'
 import { cleanExplanation } from '../utils/textClean.js'
@@ -453,6 +566,7 @@ const userSelections = ref({})        // { question_id: 'A' } 单选/判断；{ 
 const userTexts = ref({})             // { question_id: '文本' } 仅保留给未知文本题型兼容
 const userSelfJudgments = ref({})     // 6.9.46：{ question_id: true/false } 填空/解答题自评对错
 const submitting = ref(false)
+const paperSubmitted = ref(false)      // 6.9.47：整份试卷已提交（每卷只需提交一次，可点「修改作答」后再提交）
 const loadingAnswers = ref(false)
 const nowTs = ref(Date.now())         // 用于倒计时刷新
 
@@ -472,9 +586,6 @@ const emptyDescription = computed(() => {
   if (insufficientSubjects.value.length) return '该学科题目不足，今日未出卷'
   return '今日暂未出卷'
 })
-const reusedCount = computed(() =>
-  currentPaper.value?.selection_report?.total_reused || 0
-)
 const detailItems = computed(() => currentPaper.value?.items || [])
 const detailCount = computed(() => detailItems.value.length)
 const answeredCount = computed(() => detailItems.value.filter(i => hasAnswer(i.question_id)).length)
@@ -559,6 +670,17 @@ function isSubmitted(qid) {
   return !!ans && ans.submitted === true
 }
 
+// 6.9.47：试卷加载后为全部题目初始化答题状态（桌面端整卷平铺作答，不再逐题弹窗）
+function initPaperAnswerState() {
+  for (const row of (currentPaper.value?.items || [])) initAnswerState(row)
+}
+
+/** 试卷就绪：初始化全部作答状态，并拉取一次答案状态（已解锁则回填此前提交的作答） */
+function onPaperLoaded() {
+  initPaperAnswerState()
+  if (currentPaper.value?.id) tryLoadAnswers()
+}
+
 function initAnswerState(row) {
   const qid = row.question_id
   if (isMultipleChoice(row)) {
@@ -577,10 +699,6 @@ function goToQuestion(index) {
   detailIndex.value = index
   detailItem.value = detailItems.value[index]
   initAnswerState(detailItem.value)
-}
-
-function difficultyCount(d) {
-  return currentPaper.value?.items?.filter(i => i.difficulty === d).length || 0
 }
 
 function formatTs(value) {
@@ -613,6 +731,7 @@ async function loadRetestPaper() {
   try {
     currentPaper.value = await getPaper(retestPaperId.value)
     resetAnswerState()
+    onPaperLoaded()
   } catch (error) {
     errorMessage.value = extractApiErrorMessage(error, '加载重练卷失败')
   } finally {
@@ -668,6 +787,7 @@ function openDetail(row) {
  */
 function restoreSavedAnswers(res) {
   if (!res || !Array.isArray(res.items)) return
+  if (res.items.some(it => it.submitted === true)) paperSubmitted.value = true
   const itemMap = {}
   for (const item of (currentPaper.value?.items || [])) itemMap[item.question_id] = item
   for (const it of res.items) {
@@ -780,29 +900,52 @@ function validateSelections() {
 }
 
 async function handleSubmit() {
-  if (!currentPaper.value?.id) return
+  if (!currentPaper.value?.id || submitting.value) return
+  const valid = validateSelections()
+  if (!valid.ok) {
+    ElMessage.warning(valid.message)
+    return
+  }
+  const payload = collectAnswers()
+  if (!payload.length) {
+    ElMessage.warning('请至少作答一道题')
+    return
+  }
+  const unanswered = detailCount.value - payload.length
+  if (unanswered > 0) {
+    try {
+      await ElMessageBox.confirm(
+        `还有 ${unanswered} 道题未作答。每份试卷只需提交一次，提交后仍可修改作答，确认提交整份试卷吗？`,
+        '提交试卷',
+        { confirmButtonText: '确认提交', cancelButtonText: '继续作答', type: 'warning' }
+      )
+    } catch {
+      return
+    }
+  }
   submitting.value = true
   errorMessage.value = ''
   try {
-    const valid = validateSelections()
-    if (!valid.ok) {
-      ElMessage.warning(valid.message)
-      return
-    }
-    const payload = collectAnswers()
-    if (!payload.length) {
-      ElMessage.warning('请至少作答一道题')
-      return
-    }
     const res = await submitPaperAnswers(currentPaper.value.id, payload)
     // 仅在提交成功后标记，供题号导航显示「已提交」；不影响后端判分与解锁逻辑
     for (const entry of payload) {
       if (!submittedIds.value.includes(entry.question_id)) submittedIds.value.push(entry.question_id)
     }
-    ElMessage.success(`已保存 ${res.saved} 道作答，对错将在解锁后显示`)
+    if (!res.saved) {
+      const detail = res.rejected?.[0]?.detail || '没有可保存的作答'
+      errorMessage.value = `提交失败：${detail}`
+      ElMessage.error(errorMessage.value)
+      return
+    }
+    paperSubmitted.value = true
+    const rejectedCount = res.rejected?.length || 0
+    ElMessage.success(
+      `已提交试卷：保存 ${res.saved} 道作答${rejectedCount ? `，${rejectedCount} 道未通过校验` : ''}，对错将在解锁后显示`
+    )
     if (isUnlocked.value) tryLoadAnswers()
   } catch (error) {
-    errorMessage.value = extractApiErrorMessage(error, '提交作答失败')
+    errorMessage.value = extractApiErrorMessage(error, '提交试卷失败')
+    ElMessage.error(errorMessage.value)
   } finally {
     submitting.value = false
   }
@@ -819,6 +962,7 @@ function resetAnswerState() {
   userTexts.value = {}
   userSelfJudgments.value = {}
   submittedIds.value = []
+  paperSubmitted.value = false
   serverOffsetMs.value = 0
 }
 
@@ -888,6 +1032,7 @@ async function loadPaperForDate(dateStr, status) {
       currentPaper.value = tab.id === 'legacy'
         ? await getTodayPaper()
         : await getTodayPaper(tab.id)
+      onPaperLoaded()
     } catch (error) {
       errorMessage.value = extractApiErrorMessage(error, '加载试卷详情失败')
     }
@@ -903,6 +1048,7 @@ async function loadPaperForDate(dateStr, status) {
   if (!paperId) return
   try {
     currentPaper.value = await getPaper(paperId)
+    onPaperLoaded()
   } catch (error) {
     errorMessage.value = extractApiErrorMessage(error, '加载试卷详情失败')
   }
@@ -971,7 +1117,7 @@ onUnmounted(() => {
 }
 
 .page-title {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1012,30 +1158,6 @@ onUnmounted(() => {
   gap: 2px;
   font-size: 13px;
   line-height: 1.7;
-}
-
-.paper-meta {
-  margin-bottom: 16px;
-}
-
-.difficulty-tags {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-
-/* 表格里的题干预览：原来用 nowrap + overflow:hidden 会把 KaTeX 公式直接切掉。
-   改成最多 3 行、超出才省略，纯文本与公式都能完整显示。 */
-.content-cell {
-  display: -webkit-box;
-  max-width: 100%;
-  line-height: 1.5;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .history-card {
@@ -1301,6 +1423,240 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+/* ===== 6.9.47 桌面端：整卷平铺视图（显示更大、只留题干、整卷一次提交） ===== */
+.paper-sheet {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.sheet-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 2px 2px 16px;
+  border-bottom: 1px solid #ebeef5;
+}
+
+.sheet-toolbar-left {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sheet-date {
+  font-size: 20px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.sheet-subject {
+  font-size: 18px;
+  font-weight: 600;
+  color: #409eff;
+}
+
+.sheet-count {
+  font-size: 15px;
+  color: #909399;
+}
+
+.sheet-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sheet-toolbar-right .unlock-countdown {
+  font-size: 15px;
+}
+
+.sheet-lock-hint {
+  margin: 10px 2px 0;
+  font-size: 13px;
+  color: #909399;
+}
+
+.exam-sheet {
+  padding: 4px 0 8px;
+}
+
+.exam-question {
+  padding: 26px 0;
+  border-bottom: 1px solid #f0f2f5;
+}
+
+.exam-question:last-child {
+  border-bottom: none;
+}
+
+.exam-q-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.exam-q-no {
+  flex: 0 0 36px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.9;
+  color: #303133;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-q-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.exam-q-stem {
+  font-size: 18px;
+  line-height: 1.9;
+  color: #1f2329;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.exam-q-main .exam-report-btn {
+  flex: 0 0 auto;
+  margin-top: 6px;
+  padding: 2px 6px;
+  color: #c0c4cc;
+  font-size: 13px;
+}
+
+.exam-q-main .exam-report-btn:hover {
+  color: #e6a23c;
+}
+
+/* 选项区放大：字号/行高/点击区域都比原表格大 */
+.exam-options {
+  margin-top: 12px;
+}
+
+.exam-options .option-row {
+  min-height: 46px;
+  padding: 4px 10px;
+  margin-bottom: 8px;
+  font-size: 17px;
+  line-height: 1.9;
+  border-bottom: none;
+  border-radius: 6px;
+}
+
+.exam-options .option-row:hover {
+  background: #f5f7fa;
+}
+
+.exam-options .option-row :deep(.el-radio),
+.exam-options .option-row :deep(.el-checkbox) {
+  min-height: 42px;
+  padding: 4px 6px;
+}
+
+.exam-self-judge :deep(.el-radio-button__inner) {
+  height: auto;
+  padding: 10px 24px;
+  font-size: 16px;
+}
+
+/* 解锁后答案与解析：随题目内联展示 */
+.exam-answer-block {
+  margin: 14px 0 0 46px;
+  padding: 14px 18px;
+  background: #f7f9fc;
+  border-left: 3px solid #67c23a;
+  border-radius: 6px;
+}
+
+.exam-answer-row {
+  display: flex;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 16px;
+  line-height: 1.9;
+}
+
+.exam-answer-label {
+  flex: 0 0 48px;
+  font-weight: 600;
+  color: #909399;
+}
+
+.exam-answer-value {
+  flex: 1;
+  min-width: 0;
+  color: #303133;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.exam-answer-value.is-correct {
+  color: #67c23a;
+  font-weight: 600;
+}
+
+.exam-answer-value.is-wrong {
+  color: #f56c6c;
+  font-weight: 600;
+}
+
+/* 整卷提交栏 */
+.paper-submit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 20px 4px 6px;
+  border-top: 1px solid #ebeef5;
+}
+
+.paper-submit-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.paper-progress {
+  font-size: 16px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.paper-submit-tip {
+  font-size: 13px;
+  color: #909399;
+}
+
+.paper-submitted-flag {
+  font-size: 14px;
+  font-weight: 600;
+  color: #67c23a;
+}
+
+.paper-submit-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.paper-submit-btn {
+  min-width: 148px;
+  font-size: 16px;
+}
+
+@media (min-width: 769px) {
+  .paper-card :deep(.el-card__body) {
+    padding: 24px 32px 28px;
+  }
+}
+
 /* 移动端卡片列表：默认隐藏，仅窄屏显示 */
 .mobile-paper-list {
   display: none;
@@ -1367,22 +1723,9 @@ onUnmounted(() => {
     font-size: 12px;
   }
 
-  /* 窄屏隐藏过宽表格，改用卡片列表 */
-  .paper-desktop-table {
-    display: none;
-  }
-
+  /* 窄屏只显示卡片列表（桌面端整卷平铺视图由 isNarrow 切换） */
   .mobile-paper-list {
     display: block;
-  }
-
-  /* 试卷元信息三列描述在窄屏挤压，卡片已含难度/题型信息，隐藏即可 */
-  .paper-meta {
-    display: none;
-  }
-
-  .difficulty-tags .el-tag {
-    font-size: 12px;
   }
 
   /* 窄屏导航改为 5 列，按钮加大便于点按；底部分页按钮不挤出视口 */

@@ -70,9 +70,9 @@ const segments = computed(() => {
   const source = plainText.value
   if (!source || !hasMathMark(source)) return [] // 走模板里的原样纯文本分支
 
-  // 第一档：纯公式
+  // 第一档：纯公式（6.9.47：inline 时按行内公式渲染，避免选项/答案里出现块级居中错位）
   if (isPureFormula.value) {
-    const html = renderMath(source, true)
+    const html = renderMath(source, !props.inline)
     return [{ type: html ? 'html' : 'text', value: html || source }]
   }
 
