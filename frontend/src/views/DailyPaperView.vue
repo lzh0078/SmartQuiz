@@ -269,13 +269,9 @@
               @click="openDetail(row)"
             >
               <div class="mobile-card-head">
-                <span class="mobile-card-no">第 {{ row.order + 1 }} 题</span>
-                <el-tag :type="difficultyTagType(row.difficulty)" size="small">
-                  {{ difficultyLabel(row.difficulty) }}
-                </el-tag>
-                <span class="mobile-card-type">{{ typeLabel(row.snapshot.question_type) }}</span>
+                <span class="mobile-card-no">{{ row.order + 1 }}.</span>
               </div>
-              <div class="mobile-card-content"><MathText :text="row.snapshot.content" inline /></div>
+              <div class="mobile-card-content"><MathText :text="row.snapshot.content" /></div>
               <div class="mobile-card-action">
                 <el-button type="primary" size="small" @click.stop="openDetail(row)">作答/详情</el-button>
               </div>
@@ -367,34 +363,26 @@
           <el-button link type="primary" :loading="loadingAnswers" @click="tryLoadAnswers">刷新状态</el-button>
         </div>
 
-        <el-descriptions :column="1" border label-width="76px" label-align="right">
-          <el-descriptions-item label="题干">
-            <div class="stem-with-report">
-              <MathText :text="detailItem.snapshot.content" />
-              <el-tooltip
-                :content="isAuthenticated ? '题目有问题？点此反馈' : '请先登录后再反馈'"
-                placement="top"
-              >
-                <el-button
-                  text
-                  type="warning"
-                  size="small"
-                  :icon="Warning"
-                  :disabled="!isAuthenticated"
-                  class="report-btn"
-                  @click="openReport(detailItem.question_id)"
-                >报错</el-button>
-              </el-tooltip>
-            </div>
-          </el-descriptions-item>
-          <el-descriptions-item label="难度">{{ difficultyLabel(detailItem.difficulty) }}</el-descriptions-item>
-          <el-descriptions-item label="题型">{{ typeLabel(detailItem.snapshot.question_type) }}</el-descriptions-item>
-          <el-descriptions-item label="知识点">
-            {{ detailItem.snapshot.knowledge_points && detailItem.snapshot.knowledge_points.length
-              ? detailItem.snapshot.knowledge_points.map(k => k.name).join('、')
-              : '无' }}
-          </el-descriptions-item>
-        </el-descriptions>
+        <!-- 手机端也只显示题干（不再展示难度/题型/知识点等元信息） -->
+        <div class="dialog-stem-block">
+          <div class="stem-with-report">
+            <div class="dialog-stem"><MathText :text="detailItem.snapshot.content" /></div>
+            <el-tooltip
+              :content="isAuthenticated ? '题目有问题？点此反馈' : '请先登录后再反馈'"
+              placement="top"
+            >
+              <el-button
+                text
+                type="warning"
+                size="small"
+                :icon="Warning"
+                :disabled="!isAuthenticated"
+                class="report-btn"
+                @click="openReport(detailItem.question_id)"
+              >报错</el-button>
+            </el-tooltip>
+          </div>
+        </div>
 
         <!-- 6.9.46 填空/解答题：无需填写答案，由作答人自评对错 -->
         <div v-if="isSelfJudged(detailItem)" class="options-block self-judge-block">
@@ -408,7 +396,7 @@
             <el-radio-button :value="false">我答错了</el-radio-button>
           </el-radio-group>
           <div class="self-judge-hint">
-            填空题 / 解答题由你自行判断对错，提交后按你的选择记录对错并沉淀错题本。
+            请自行判断对错，提交后按你的选择记录对错并沉淀错题本。
           </div>
         </div>
         <!-- 答题区（选项来自脱敏快照，不含正确标记） -->
@@ -606,20 +594,6 @@ function formatTime(value) {
 
 function difficultyLabel(d) {
   return { 1: '简单', 2: '中等', 3: '困难' }[d] || `难度${d}`
-}
-
-function difficultyTagType(d) {
-  return { 1: 'success', 2: 'warning', 3: 'danger' }[d] || 'info'
-}
-
-function typeLabel(t) {
-  return {
-    single: '单选题',
-    multiple: '多选题',
-    judgment: '判断题',
-    fill: '填空题',
-    short_answer: '简答题',
-  }[t] || t
 }
 
 // 是否为多选题：多选题使用多选交互与数组答案，其余题型保持原行为
@@ -1114,6 +1088,21 @@ onUnmounted(() => {
 .stem-with-report .report-btn {
   flex-shrink: 0;
   margin: -4px -6px -4px 0;
+}
+
+/* 手机端答题弹窗：题目只显示题干 */
+.dialog-stem-block {
+  margin-bottom: 14px;
+}
+
+.dialog-stem {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.8;
+  color: #1f2329;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .page-title {
@@ -1680,25 +1669,21 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .mobile-card-no {
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.6;
   color: #303133;
-}
-
-.mobile-card-type {
-  font-size: 12px;
-  color: #909399;
-  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .mobile-card-content {
-  font-size: 14px;
-  line-height: 1.6;
-  color: #606266;
+  font-size: 15px;
+  line-height: 1.8;
+  color: #1f2329;
   word-break: break-word;
   overflow-wrap: anywhere;
 }

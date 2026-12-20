@@ -45,3 +45,17 @@ test('提交前收集整卷所有已作答题目并一次性调用提交接口',
 test('纯公式在 inline 场景按行内渲染（选项不与 radio 错位）', () => {
   assert.match(mathText, /renderMath\(source, !props\.inline\)/)
 })
+
+test('手机端题目也只显示题干：卡片与答题弹窗不含难度/题型/知识点', () => {
+  // 手机端卡片：仅题号 + 题干，不再有难度标签 / 题型文字
+  assert.doesNotMatch(daily, /class="mobile-card-type"/)
+  assert.doesNotMatch(daily, /difficultyTagType/)
+  assert.match(daily, /class="mobile-card-no">\{\{ row\.order \+ 1 \}\}\./)
+  assert.match(daily, /class="mobile-card-content"><MathText :text="row\.snapshot\.content"/)
+  // 手机端答题弹窗：题干块替代 el-descriptions 元信息
+  assert.match(daily, /class="dialog-stem"/)
+  assert.doesNotMatch(daily, /label="难度"/)
+  assert.doesNotMatch(daily, /label="题型"/)
+  assert.doesNotMatch(daily, /label="知识点"/)
+  assert.match(daily, /\.dialog-stem\s*\{[\s\S]*?font-size:\s*16px/)
+})
