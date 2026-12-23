@@ -55,3 +55,11 @@ export function getPaperAnswers(id) {
 export function submitPaperAnswers(id, answers) {
   return request.post(`/papers/${id}/submit/`, { answers })
 }
+
+/**
+ * 6.9.56 试卷提交反馈报告（完成情况 + 对错/正确率 + 需要补习的知识点）。
+ * 未解锁时仅返回完成情况（result/tutoring 为 null）。
+ */
+export function getPaperReport(id) {
+  return request.get(`/papers/${id}/report/`)
+}

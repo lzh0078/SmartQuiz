@@ -32,6 +32,15 @@
           <el-tag v-if="isGraded" size="small" :type="currentResult.is_correct ? 'success' : 'danger'">
             {{ currentResult.is_correct ? '已答对' : '已答错' }}
           </el-tag>
+          <!-- 6.9.56 题目一键复制 -->
+          <el-button
+            text
+            type="primary"
+            size="small"
+            :icon="DocumentCopy"
+            class="q-copy-btn"
+            @click="copyCurrent"
+          >复制题目</el-button>
         </div>
 
         <div class="q-stem">
@@ -178,6 +187,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { DocumentCopy } from '@element-plus/icons-vue'
 import MathText from '../components/MathText.vue'
 import ReportDialog from '../components/ReportDialog.vue'
 import { getPaper, getPaperAnswers } from '../api/paper'
@@ -188,6 +198,7 @@ import {
   questionTypeLabel,
   restoreSelection,
 } from '../utils/practice'
+import { formatQuestionText, copyTextToClipboard } from '../utils/questionCopy'
 import { extractApiErrorMessage } from '../utils/apiError'
 
 const route = useRoute()
@@ -404,6 +415,17 @@ function next() {
   if (currentIndex.value < items.value.length - 1) currentIndex.value += 1
 }
 
+async function copyCurrent() {
+  const text = formatQuestionText({ snapshot: currentSnapshot.value }, { number: currentIndex.value + 1 })
+  if (!text) {
+    ElMessage.warning('没有可复制的题目内容')
+    return
+  }
+  const copied = await copyTextToClipboard(text)
+  if (copied) ElMessage.success('已复制题目')
+  else ElMessage.error('复制失败，请手动选择文本复制')
+}
+
 function jumpTo(index) {
   if (index >= 0 && index < items.value.length) {
     currentIndex.value = index
@@ -479,6 +501,9 @@ onMounted(load)
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
+}
+.q-copy-btn {
+  margin-left: auto;
 }
 .q-index {
   font-weight: 600;

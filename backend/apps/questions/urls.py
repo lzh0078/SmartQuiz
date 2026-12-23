@@ -20,6 +20,7 @@ from .views import (
     PaperDetailView,
     PaperGenerateView,
     PaperListView,
+    PaperReportView,
     PaperStatusView,
     PaperSubmitView,
     PracticeGradeView,
@@ -86,6 +87,8 @@ urlpatterns = [
     path("papers/generate/", PaperGenerateView.as_view(), name="paper-generate"),
     path("papers/today/", TodayPaperView.as_view(), name="paper-today"),
     path("papers/<int:pk>/answers/", PaperAnswerView.as_view(), name="paper-answers"),
+    # 6.9.56 提交反馈报告（完成情况 + 对错 + 需要补习的知识点；未解锁仅完成情况）
+    path("papers/<int:pk>/report/", PaperReportView.as_view(), name="paper-report"),
     path("papers/<int:pk>/submit/", PaperSubmitView.as_view(), name="paper-submit"),
     path("papers/<int:pk>/", PaperDetailView.as_view(), name="paper-detail"),
     path("papers/", PaperListView.as_view(), name="paper-list"),

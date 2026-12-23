@@ -15,6 +15,7 @@
               style="width: 160px"
               @change="onDateChange"
             />
+            <el-button v-if="currentPaper && answeredCount > 0" @click="openReportDialog">反馈报告</el-button>
             <el-button :loading="loading" @click="loadAll">刷新</el-button>
             <el-button
               v-if="isAdmin"
@@ -190,20 +191,30 @@
                     />
                   </div>
                 </div>
-                <el-tooltip
-                  :content="isAuthenticated ? '题目有问题？点此反馈' : '请先登录后再反馈'"
-                  placement="top"
-                >
+                <div class="exam-q-actions">
                   <el-button
                     text
-                    type="warning"
+                    type="primary"
                     size="small"
-                    :icon="Warning"
-                    :disabled="!isAuthenticated"
-                    class="exam-report-btn"
-                    @click="openReport(item.question_id)"
-                  >报错</el-button>
-                </el-tooltip>
+                    :icon="DocumentCopy"
+                    class="exam-copy-btn"
+                    @click="handleCopy(item)"
+                  >复制</el-button>
+                  <el-tooltip
+                    :content="isAuthenticated ? '题目有问题？点此反馈' : '请先登录后再反馈'"
+                    placement="top"
+                  >
+                    <el-button
+                      text
+                      type="warning"
+                      size="small"
+                      :icon="Warning"
+                      :disabled="!isAuthenticated"
+                      class="exam-report-btn"
+                      @click="openReport(item.question_id)"
+                    >报错</el-button>
+                  </el-tooltip>
+                </div>
               </div>
 
               <!-- 解锁后的答案与解析：随题目内联显示 -->
@@ -273,6 +284,7 @@
               </div>
               <div class="mobile-card-content"><MathText :text="row.snapshot.content" /></div>
               <div class="mobile-card-action">
+                <el-button size="small" :icon="DocumentCopy" @click.stop="handleCopy(row)">复制</el-button>
                 <el-button type="primary" size="small" @click.stop="openDetail(row)">作答/详情</el-button>
               </div>
             </div>
@@ -367,20 +379,30 @@
         <div class="dialog-stem-block">
           <div class="stem-with-report">
             <div class="dialog-stem"><MathText :text="detailItem.snapshot.content" /></div>
-            <el-tooltip
-              :content="isAuthenticated ? '题目有问题？点此反馈' : '请先登录后再反馈'"
-              placement="top"
-            >
+            <div class="dialog-stem-actions">
               <el-button
                 text
-                type="warning"
+                type="primary"
                 size="small"
-                :icon="Warning"
-                :disabled="!isAuthenticated"
-                class="report-btn"
-                @click="openReport(detailItem.question_id)"
-              >报错</el-button>
-            </el-tooltip>
+                :icon="DocumentCopy"
+                class="copy-btn"
+                @click="handleCopy(detailItem)"
+              >复制</el-button>
+              <el-tooltip
+                :content="isAuthenticated ? '题目有问题？点此反馈' : '请先登录后再反馈'"
+                placement="top"
+              >
+                <el-button
+                  text
+                  type="warning"
+                  size="small"
+                  :icon="Warning"
+                  :disabled="!isAuthenticated"
+                  class="report-btn"
+                  @click="openReport(detailItem.question_id)"
+                >报错</el-button>
+              </el-tooltip>
+            </div>
           </div>
         </div>
 
@@ -487,6 +509,8 @@
 
     <!-- 6.9.18 题目报错弹窗 -->
     <ReportDialog v-model="reportVisible" :question-id="reportQuestionId" />
+    <!-- 6.9.56 提交后的试卷反馈报告（完成情况 / 对错 / 需要补习的知识点） -->
+    <PaperReportDialog v-model="paperReportVisible" :paper-id="reportPaperId" />
   </div>
 </template>
 
@@ -494,10 +518,12 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Warning } from '@element-plus/icons-vue'
+import { Warning, DocumentCopy } from '@element-plus/icons-vue'
 import MathText from '../components/MathText.vue'
 import { cleanExplanation } from '../utils/textClean.js'
 import ReportDialog from '../components/ReportDialog.vue'
+import PaperReportDialog from '../components/PaperReportDialog.vue'
+import { formatQuestionText, copyTextToClipboard } from '../utils/questionCopy.js'
 import { isRetestRoute } from '../utils/wrongBook'
 import {
   getPaperStatus,
@@ -529,6 +555,27 @@ function openReport(qid) {
   }
   reportQuestionId.value = qid
   reportVisible.value = true
+}
+
+// 6.9.56 提交反馈报告弹窗（与题目报错弹窗 reportVisible 区分）
+const paperReportVisible = ref(false)
+const reportPaperId = ref(null)
+function openReportDialog() {
+  if (!currentPaper.value?.id) return
+  reportPaperId.value = currentPaper.value.id
+  paperReportVisible.value = true
+}
+
+// 6.9.56 题目一键复制：题干 + 选项按原样复制为纯文本
+async function handleCopy(item) {
+  const text = formatQuestionText(item)
+  if (!text) {
+    ElMessage.warning('没有可复制的题目内容')
+    return
+  }
+  const copied = await copyTextToClipboard(text)
+  if (copied) ElMessage.success('已复制题目')
+  else ElMessage.error('复制失败，请手动选择文本复制')
 }
 
 const loading = ref(false)
@@ -917,6 +964,8 @@ async function handleSubmit() {
       `已提交试卷：保存 ${res.saved} 道作答${rejectedCount ? `，${rejectedCount} 道未通过校验` : ''}，对错将在解锁后显示`
     )
     if (isUnlocked.value) tryLoadAnswers()
+    // 6.9.56 提交成功后自动弹出本次试卷的反馈报告
+    openReportDialog()
   } catch (error) {
     errorMessage.value = extractApiErrorMessage(error, '提交试卷失败')
     ElMessage.error(errorMessage.value)
@@ -1088,6 +1137,16 @@ onUnmounted(() => {
 .stem-with-report .report-btn {
   flex-shrink: 0;
   margin: -4px -6px -4px 0;
+}
+.stem-with-report .dialog-stem-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.stem-with-report .dialog-stem-actions .copy-btn {
+  margin: -4px -6px 0 0;
 }
 
 /* 手机端答题弹窗：题目只显示题干 */
@@ -1522,6 +1581,31 @@ onUnmounted(() => {
   color: #e6a23c;
 }
 
+/* 6.9.56 题侧操作列：复制 + 报错，纵向排列不挤题干 */
+.exam-q-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.exam-q-actions .exam-report-btn,
+.exam-q-actions .exam-copy-btn {
+  margin-top: 0;
+  padding: 2px 6px;
+  font-size: 13px;
+  color: #a8abb2;
+}
+
+.exam-q-actions .exam-copy-btn:hover {
+  color: #409eff;
+}
+
+.exam-q-actions .exam-report-btn:hover {
+  color: #e6a23c;
+}
+
 /* 选项区放大：字号/行高/点击区域都比原表格大 */
 .exam-options {
   margin-top: 12px;
@@ -1690,7 +1774,10 @@ onUnmounted(() => {
 
 .mobile-card-action {
   margin-top: 10px;
-  text-align: right;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 @media (max-width: 768px) {

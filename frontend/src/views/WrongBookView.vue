@@ -122,6 +122,14 @@
               {{ item.is_mastered ? '已掌握' : `未掌握（连续答对 ${item.correct_streak} 次）` }}
             </el-tag>
             <span class="wrong-count">答错 {{ item.wrong_count }} 次</span>
+            <el-button
+              text
+              type="primary"
+              size="small"
+              :icon="DocumentCopy"
+              class="item-copy-btn"
+              @click="copyItem(item)"
+            >复制题目</el-button>
           </div>
           <div class="item-stem"><MathText :text="item.content" /></div>
           <div class="item-fields">
@@ -164,9 +172,11 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { DocumentCopy } from '@element-plus/icons-vue'
 import MathText from '../components/MathText.vue'
 import { getWrongBookSummary, getWrongBookItems, generateRetestPaper } from '../api/wrongBook'
 import { extractApiErrorMessage } from '../utils/apiError'
+import { formatQuestionText, copyTextToClipboard } from '../utils/questionCopy'
 import {
   normalizeGroups,
   buildRetestPayload,
@@ -205,6 +215,17 @@ function formatAnswer(answer) {
   if (keys.length) return keys.join('、')
   if (answer.text !== undefined) return String(answer.text)
   return JSON.stringify(answer)
+}
+
+async function copyItem(item) {
+  const text = formatQuestionText({ snapshot: item })
+  if (!text) {
+    ElMessage.warning('没有可复制的题目内容')
+    return
+  }
+  const copied = await copyTextToClipboard(text)
+  if (copied) ElMessage.success('已复制题目')
+  else ElMessage.error('复制失败，请手动选择文本复制')
 }
 
 async function loadSummary() {
@@ -402,6 +423,10 @@ onMounted(loadSummary)
   color: #909399;
   font-size: 12px;
   margin-left: auto;
+}
+.item-copy-btn {
+  padding: 0 4px;
+  height: auto;
 }
 .item-stem {
   margin-bottom: 8px;

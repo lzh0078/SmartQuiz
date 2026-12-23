@@ -75,6 +75,7 @@ from .stats_service import (
     WEAK_MAX_LIMIT,
     build_learning_stats,
 )
+from .paper_report_service import build_paper_report
 from .serializers import (
     DailyPaperListSerializer,
     DailyPaperSerializer,
@@ -517,6 +518,33 @@ class PaperAnswerView(APIView):
                 "items": payload,
             }
         )
+
+
+class PaperReportView(APIView):
+    """6.9.56 试卷提交反馈报告（只读，仅当前登录用户）。
+
+    聚合本人该试卷的完成情况、对错结果与需要补习的知识点。
+    沿用 30 分钟答案安全边界：未解锁时只返回完成情况（result/tutoring 为 null），
+    解锁后才返回逐题对错、标准答案、解析、正确率与补习知识点。
+    重练卷/练习卷同样按归属隔离（不可见返回 404）。
+    """
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        paper = (
+            _visible_papers_for_user(request.user)
+            .select_related("subject")
+            .filter(pk=pk)
+            .first()
+        )
+        if paper is None:
+            return Response(
+                {"code": "PAPER_NOT_FOUND", "detail": "试卷不存在"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(build_paper_report(request.user, paper))
 
 
 class PaperSubmitView(APIView):
