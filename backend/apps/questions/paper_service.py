@@ -18,6 +18,11 @@
   - 命题配置仍由 math_paper_topics.json 提供，数学门槛随 total_slots 变为 19；
   - 其余学科（含 C 语言）、自定义出卷规则（6.9.43）、重练卷逻辑均不变。
 
+6.9.57：C 程序设计日常卷对齐 2023/2024/2026 年山西省专升本 C 语言真题结构
+  - 10 道单项选择题 + 10 道填空题 + 6 道程序阅读题 + 4 道程序设计题（共 30 题）；
+  - 题库仍使用既有题型（single / fill / short_answer），由 c_paper_selection
+    按题干特征分区抽题；C 学科门槛随之为 30，其余学科仍为 6/10/4=20 题。
+
 关于 SQLite 并发：
     这里用 transaction.atomic + (paper_date, subject) 部分唯一约束保证
     「同一进程内」以及「能观察到唯一约束冲突」的场景下不会产生两份试卷。
@@ -33,6 +38,11 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from .c_paper_selection import (
+    C_SUBJECT_NAME,
+    TOTAL_SLOTS as C_TOTAL_SLOTS,
+    select_c_paper_questions,
+)
 from .math_paper_selection import (
     MATH_SUBJECT_NAME,
     MathTopicConfigError,
@@ -161,14 +171,21 @@ def _is_math_subject(subject):
     return subject is not None and subject.name == MATH_SUBJECT_NAME
 
 
+def _is_c_subject(subject):
+    """6.9.57：是否启用 C 程序设计真题结构出卷模式（按学科名识别）。"""
+    return subject is not None and subject.name == C_SUBJECT_NAME
+
+
 def _minimum_candidates(subject, target_date=None):
-    """出卷门槛：有生效自定义规则时按规则总题数；否则数学按主题配置、其余保持 20。"""
+    """出卷门槛：有生效自定义规则时按规则总题数；否则数学按主题配置、C 按 30、其余保持 20。"""
     if subject is not None and target_date is not None:
         rule = active_rule_for(subject, target_date)
         if rule is not None:
             return rule.total_questions
     if _is_math_subject(subject):
         return load_math_topic_config()["total_slots"]
+    if _is_c_subject(subject):
+        return C_TOTAL_SLOTS
     return TOTAL_TARGET
 
 
@@ -238,9 +255,22 @@ def _math_candidates(subject):
     ]
 
 
+def _c_candidates(subject):
+    """6.9.57：构造 C 程序设计分区抽题所需题源（含题干用于分区）。"""
+    return [
+        {
+            "id": question.pk,
+            "content": question.content,
+            "question_type": question.question_type,
+            "difficulty": question.difficulty,
+        }
+        for question in _candidate_queryset(subject)
+    ]
+
+
 def _paper_report(result, subject):
-    """把选题结果收敛为落库 selection_report；数学额外保留可追溯明细。"""
-    if _is_math_subject(subject):
+    """把选题结果收敛为落库 selection_report；数学/C 额外保留可追溯明细。"""
+    if _is_math_subject(subject) or _is_c_subject(subject):
         report = dict(result["selection_report"])
         report.update(
             {
@@ -252,6 +282,8 @@ def _paper_report(result, subject):
                 "by_difficulty": result.get("by_difficulty", {}),
             }
         )
+        if _is_c_subject(subject):
+            report["by_section"] = result.get("by_section", {})
         return report
     return {
         key: value
@@ -336,6 +368,10 @@ def _subject_result(subject, target_date, cutoff_date, paper):
         dry = select_math_paper_questions(
             _math_candidates(subject), used_ids, rng=random.Random(0)
         )
+    elif _is_c_subject(subject):
+        dry = select_c_paper_questions(
+            _c_candidates(subject), used_ids, rng=random.Random(0)
+        )
     else:
         dry = select_paper_questions(candidates, used_ids, rng=random.Random(0))
 
@@ -346,7 +382,7 @@ def _subject_result(subject, target_date, cutoff_date, paper):
     else:
         reason = ""
 
-    return {
+    result = {
         "subject_id": subject.pk,
         "subject_name": subject.name,
         "available": len(candidates),
@@ -358,6 +394,9 @@ def _subject_result(subject, target_date, cutoff_date, paper):
         "by_difficulty": dry.get("by_difficulty", {}),
         "rule": None,
     }
+    if _is_c_subject(subject):
+        result["by_section"] = dry.get("by_section", {})
+    return result
 
 
 def get_generation_status_by_subject(target_date=None):
@@ -463,6 +502,10 @@ def get_or_create_daily_paper(target_date=None, subject=None, rng=None):
         if _is_math_subject(subject):
             result = select_math_paper_questions(
                 _math_candidates(subject), used_ids, rng=rng
+            )
+        elif _is_c_subject(subject):
+            result = select_c_paper_questions(
+                _c_candidates(subject), used_ids, rng=rng
             )
         else:
             result = select_paper_questions(candidates, used_ids, rng=rng)
