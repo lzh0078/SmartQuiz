@@ -94,9 +94,9 @@ for (const qid of REAL_IDS) {
   })
 }
 
-// 规则顺序：规则 15 必须在 NORMALIZE_RULES 末尾，且不影响已生成的下标。
-test('规则 15 位于规则表末尾，且不误伤前面生成的下标', () => {
-  assert.equal(NORMALIZE_RULES[NORMALIZE_RULES.length - 1].id, 15)
+// 规则顺序：规则 15（填空线）在末尾区域（6.9.55 在其后追加 max/min 规则 16），且不影响已生成的下标。
+test('规则 15 位于规则表末尾区域，且不误伤前面生成的下标', () => {
+  assert.deepEqual(NORMALIZE_RULES.slice(-2).map((r) => r.id), [15, 16])
   const out = normalizePseudoLatex('F(x2)-F(x1) 则 lim g(x)=________')
   assert.match(out, /F\(x_\{2\}\)-F\(x_\{1\}\)/)
   assert.match(out, /\\underline\{\\hspace\{2\.5em\}\}/)

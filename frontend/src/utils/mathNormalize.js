@@ -96,6 +96,13 @@ const NORMALIZE_RULES = [
   // 只匹配连续 3+：x_{1} / x_1 / a_{n+1} 的单个下划线不受影响；
   // 字符类同时覆盖全角 ＿（U+FF3F），满足「设＿＿＿为常数」这类输入。
   { id: 15, re: /[_＿]{3,}/g, to: '\\underline{\\hspace{2.5em}}' },
+  // 16. 函数名 max/min 转正体（6.9.55 反馈题 1235）：max(2−x,x) 原样进 KaTeX 会排成
+  //     m·a·x 斜体乘积，和书上的正体 max 不一致；已带反斜杠的 \max 不受影响。
+  {
+    id: 16,
+    re: /(^|[^A-Za-z\\])(max|min)(?=\s*\()/g,
+    to: (match, prefix, fn) => `${prefix}\\${fn}`,
+  },
 ]
 
 /**
@@ -119,10 +126,69 @@ export function normalizePseudoLatex(src) {
  * 这里补齐归一化规则涉及的全部 Unicode 标记，使这些题进入渲染分支。
  * 注意：lim 只在后接 ( 或 _ 时才算标记，避免误伤普通英文单词（如 limit）。
  */
+/**
+ * 6.9.55：拆分 `$...$` 行内公式定界符（题库 12-20 批次导入的 219 道题带 markdown 式 `$`，
+ * 之前整段送进 KaTeX 会因 `$` 报错而降级为源码，用户看到 `$\\begin{cases}` 误以为「编码错误」）。
+ *
+ * 纯函数、无正则回溯风险：
+ *  - 只识别**单个** `$`（不与相邻 `$` 连成 run），`$$$$a$bcde$$$$` 这类 C 代码字符串不当作公式；
+ *  - 不跨换行配对；未闭合的 `$` 原样留在文本里；
+ *  - 返回 token 列表：命中公式 → { type:'math', value, raw, display:false }，
+ *    其余 → { type:'text', value }；没有任何公式时只返回一个 text token。
+ */
+export function splitDollarMath(src) {
+  const text = src === null || src === undefined ? '' : String(src)
+  const tokens = []
+  let i = 0
+  let textStart = 0
+  while (i < text.length) {
+    if (text[i] !== '$') { i += 1; continue }
+    const prev = i > 0 ? text[i - 1] : ''
+    const next = i + 1 < text.length ? text[i + 1] : ''
+    // 成串 `$`（含 `$$...$$` 与代码里的 "$$$$a$bcde$$$$"）不当作定界符
+    if (prev === '$' || next === '$' || next === '' || next === '\n') { i += 1; continue }
+    let close = -1
+    for (let j = i + 1; j < text.length; j += 1) {
+      if (text[j] === '\n') break
+      if (text[j] === '$') {
+        const p = text[j - 1]
+        const n = j + 1 < text.length ? text[j + 1] : ''
+        if (p !== '$' && n !== '$') { close = j; break }
+      }
+    }
+    if (close === -1) { i += 1; continue }
+    const inner = text.slice(i + 1, close)
+    if (!inner.trim()) { i = close + 1; continue }
+    if (i > textStart) tokens.push({ type: 'text', value: text.slice(textStart, i) })
+    tokens.push({ type: 'math', value: inner.trim(), raw: text.slice(i, close + 1), display: false })
+    i = close + 1
+    textStart = i
+  }
+  if (tokens.length === 0) return [{ type: 'text', value: text }]
+  if (textStart < text.length) tokens.push({ type: 'text', value: text.slice(textStart) })
+  return tokens
+}
+
+/** 是否存在成对的 `$...$` 行内公式（与 splitDollarMath 同一判定口径）。 */
+export function hasDollarMath(src) {
+  if (src === null || src === undefined) return false
+  const text = String(src)
+  if (text.indexOf('$') === -1) return false
+  return splitDollarMath(text).some((token) => token.type === 'math')
+}
+
+/**
+ * 数学标记识别（6.9.18 扩展，6.9.55 增补 `$...$`）。
+ * 原版只认 \\ ^ _{，导致裸 √/∫/→ 等被当纯文本、根号显示成对号。
+ * 这里补齐归一化规则涉及的全部 Unicode 标记，使这些题进入渲染分支。
+ * 注意：lim 只在后接 ( 或 _ 时才算标记，避免误伤普通英文单词（如 limit）。
+ */
 const MATH_MARK_RE = /\\|\^|_{|[√∫→∞±⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]|lim[(_]|\blim(?![A-Za-z])|[A-Za-z]\s*\([^)]{0,30}\)\s*[=+\-<>]/
 
 export function hasMathMark(s) {
-  return MATH_MARK_RE.test(s)
+  if (s === null || s === undefined) return false
+  const text = String(s)
+  return MATH_MARK_RE.test(text) || hasDollarMath(text)
 }
 
 export { NORMALIZE_RULES }

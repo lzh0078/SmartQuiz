@@ -11,6 +11,7 @@ import katex from 'katex'
 import {
   normalizePseudoLatex,
   hasMathMark,
+  splitDollarMath,
   NORMALIZE_RULES,
 } from '../src/utils/mathNormalize.js'
 
@@ -115,10 +116,13 @@ test('裸命令断词后渲染合法', () => {
   assert.equal(render('x→∞').includes('katex-error'), false)
 })
 
-// 11. 规则表顺序：n 次根优先于单字符根，15 条规则齐全有序（含裸 lim、下标补全、填空空格线）
-test('规则表 15 条且顺序正确，n 次根先于单字符根（含裸 lim 与下标补全）', () => {
-  assert.equal(NORMALIZE_RULES.length, 15)
-  assert.deepEqual(NORMALIZE_RULES.map((r) => r.id), [1, 2, 3, 4, 5, 6, 61, 7, 8, 9, 10, 11, 12, 13, 15])
+// 11. 规则表顺序：n 次根优先于单字符根，16 条规则齐全有序（含裸 lim、下标补全、填空空格线、max/min 正体）
+test('规则表 16 条且顺序正确，n 次根先于单字符根（含裸 lim 与下标补全）', () => {
+  assert.equal(NORMALIZE_RULES.length, 16)
+  assert.deepEqual(
+    NORMALIZE_RULES.map((r) => r.id),
+    [1, 2, 3, 4, 5, 6, 61, 7, 8, 9, 10, 11, 12, 13, 15, 16],
+  )
   assert.equal(normalizePseudoLatex('⁴√(x+5)'), '\\sqrt[4]{x+5}')
 })
 
@@ -172,4 +176,58 @@ test('F(x)=... 这类无下划线无命令的写法也要判定为数学', () =>
   assert.equal(hasMathMark('F(x)=...'), true)
   assert.equal(hasMathMark('F(x_2)-F(x_1)'), true)
   assert.equal(hasMathMark('这是普通中文说明'), false)
+})
+// ========== 6.9.55 反馈修复：$ 定界符 + max/min 正体 ==========
+test('规则 16：max/min 在括号前转正体，已带反斜杠或单词内不误改', () => {
+  assert.equal(normalizePseudoLatex('∫_0^2 max(2−x,x)dx'), '\\int_{0}^{2} \\max(2−x,x)dx')
+  assert.equal(normalizePseudoLatex('min(a,b)'), '\\min(a,b)')
+  assert.equal(normalizePseudoLatex('\\max(a,b)'), '\\max(a,b)')
+  assert.equal(normalizePseudoLatex('maximum(3)'), 'maximum(3)')
+  const html = render('∫_0^2 max(2−x,x)dx = ________')
+  assert.equal(html.includes('katex-error'), false)
+})
+
+test('hasMathMark 识别成对 $...$ 但不把 C 代码里的 $ 串当公式', () => {
+  assert.equal(hasMathMark('$X$'), true)
+  assert.equal(hasMathMark('$P(X=10)=0.5$'), true)
+  assert.equal(hasMathMark('分布列为 $P(X=9)=0.2$'), true)
+  assert.equal(hasMathMark('单个 $ 符号'), false)
+  assert.equal(hasMathMark('char *s="$$$$a$bcde$$$$"'), false)
+  assert.equal(hasMathMark('$$$$$a$bcde'), false)
+})
+
+test('splitDollarMath：单个/多个行内公式与中文混排', () => {
+  const t1 = splitDollarMath('某射手 $X$ 的期望 $E(X)=9$')
+  assert.deepEqual(t1.map((t) => t.type), ['text', 'math', 'text', 'math'])
+  assert.equal(t1[1].value, 'X')
+  assert.equal(t1[3].value, 'E(X)=9')
+  const t2 = splitDollarMath('$x$, $y$')
+  assert.equal(t2.filter((t) => t.type === 'math').length, 2)
+})
+
+test('splitDollarMath：未闭合/跨行/成串 $ 保持原文', () => {
+  const c1 = '只有 $X 没闭合'
+  assert.deepEqual(splitDollarMath(c1), [{ type: 'text', value: c1 }])
+  const c2 = '第一行 $x\n第二行 y$'
+  assert.deepEqual(splitDollarMath(c2), [{ type: 'text', value: c2 }])
+  const c3 = 'char *s="$$$$a$bcde$$$$",s1[20];'
+  assert.deepEqual(splitDollarMath(c3), [{ type: 'text', value: c3 }])
+  const c4 = "while((c=getchar())!='$')"
+  assert.deepEqual(splitDollarMath(c4), [{ type: 'text', value: c4 }])
+})
+
+test('真实反馈题 2635/2691 的 $...$ 片段经归一化后全部可渲染', () => {
+  const q2635 = '某射手射击环数为随机变量 $X$，分布列为 $P(X=10)=0.5$，$P(X=9)=0.2$，$P(X=8)=0.1$，$P(X=7)=0.2$，则其命中环数的数学期望 $E(X)$=______。'
+  const tokens = splitDollarMath(q2635)
+  const maths = tokens.filter((t) => t.type === 'math')
+  assert.equal(maths.length, 6)
+  for (const token of maths) assert.equal(render(token.value).includes('katex-error'), false)
+  const q2691 = '设非齐次线性方程组 $\\begin{cases}-x_1-4x_2+x_3=1\\\\kx_2-3x_3=3\\\\x_1+3x_2+(k+1)x_3=0\\end{cases}$，$k$ 取何值时'
+  const m2 = splitDollarMath(q2691).filter((t) => t.type === 'math')
+  assert.equal(m2.length, 2)
+  for (const token of m2) {
+    const html = render(token.value)
+    assert.equal(html.includes('katex-error'), false)
+    assert.match(html, /class="katex"/)
+  }
 })

@@ -17,7 +17,7 @@
 import { computed } from 'vue'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import { hasMathMark, normalizePseudoLatex } from '../utils/mathNormalize'
+import { hasMathMark, normalizePseudoLatex, splitDollarMath } from '../utils/mathNormalize'
 
 const props = defineProps({
   text: { type: [String, Number], default: '' },
@@ -66,16 +66,20 @@ function renderMath(source, display) {
   }
 }
 
-const segments = computed(() => {
-  const source = plainText.value
-  if (!source || !hasMathMark(source)) return [] // 走模板里的原样纯文本分支
-
+/**
+ * 6.9.18 起的切段逻辑：按中日韩字符边界切分，逐段判定是否含数学标记。
+ * keepPlainText=true 时（$...$ 拆分后的普通文本片段）即使没有数学标记也原样输出文本段。
+ */
+function buildMathSegments(source, keepPlainText) {
+  if (!source) return []
+  if (!hasMathMark(source)) {
+    return keepPlainText ? [{ type: 'text', value: source }] : []
+  }
   // 第一档：纯公式（6.9.47：inline 时按行内公式渲染，避免选项/答案里出现块级居中错位）
-  if (isPureFormula.value) {
+  if (!CJK_RE.test(source)) {
     const html = renderMath(source, !props.inline)
     return [{ type: html ? 'html' : 'text', value: html || source }]
   }
-
   // 第二档：中英混排，按中日韩字符边界切段
   const pieces = source.split(CJK_RUN_RE).filter((piece) => piece.length > 0)
   return pieces.map((piece) => {
@@ -85,6 +89,28 @@ const segments = computed(() => {
     const html = renderMath(piece, false)
     return { type: html ? 'html' : 'text', value: html || piece }
   })
+}
+
+const segments = computed(() => {
+  const source = plainText.value
+  if (!source || !hasMathMark(source)) return [] // 走模板里的原样纯文本分支
+
+  // 6.9.55：先拆 `$...$` 行内公式（题库 12-20 批次带 markdown 定界符的题此前因 `$` 解析失败降级）
+  const tokens = splitDollarMath(source)
+  if (!tokens.some((token) => token.type === 'math')) {
+    return buildMathSegments(source, false)
+  }
+  const out = []
+  for (const token of tokens) {
+    if (token.type === 'math') {
+      const html = renderMath(token.value, token.display)
+      // 渲染失败保留原始定界符文本，不吞内容
+      out.push(html ? { type: 'html', value: html } : { type: 'text', value: token.raw })
+    } else {
+      out.push(...buildMathSegments(token.value, true))
+    }
+  }
+  return out
 })
 </script>
 
