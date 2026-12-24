@@ -125,6 +125,8 @@ const segments = computed(() => {
   line-height: 1.9;
   overflow: visible;
   vertical-align: baseline;
+  /* 6.9.58：保留题干/选项/解析中的换行与缩进（C 语言多行程序代码不再被折叠成一行） */
+  white-space: pre-wrap;
 }
 
 /* P1-B：display 模式（纯公式/整句公式）块级 + 横向滚动，宽度不超容器 */
@@ -141,6 +143,8 @@ const segments = computed(() => {
   line-height: 1.9;
   overflow: visible;
   vertical-align: middle;
+  /* 6.9.58：KaTeX 生成的 HTML 不继承 pre-wrap，避免公式内部空白被放大 */
+  white-space: normal;
 }
 
 .math-seg :deep(.katex) {
