@@ -10,6 +10,7 @@ from .auth_views import (
     RegistrationInfoView,
 )
 from .views import (
+    DashboardSummaryView,
     ImportApplyView,
     ImportDetailView,
     ImportPreviewView,
@@ -167,4 +168,10 @@ urlpatterns = [
     ),
     # 6.9.53 学习统计（登录用户；只读）
     path("stats/overview/", LearningStatsView.as_view(), name="stats-overview"),
+    # 6.9.61 首页汇总（登录用户；只读，替代首页旧的多请求聚合）
+    path(
+        "dashboard/summary/",
+        DashboardSummaryView.as_view(),
+        name="dashboard-summary",
+    ),
 ]

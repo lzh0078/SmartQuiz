@@ -36,6 +36,7 @@ import random
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .c_paper_selection import (
@@ -399,30 +400,32 @@ def _subject_result(subject, target_date, cutoff_date, paper):
     return result
 
 
-def get_generation_status_by_subject(target_date=None):
-    """按学科返回当日可用题数 / 是否可出卷 / 已有卷 ID（只读）。
+def visible_papers_for_user(user, *, source=None):
+    """6.9.36 用户隔离：日常卷全员共享；重练卷仅归属用户与管理员可见。
 
-    返回列表按学科 ID 升序；没有任何学科时返回空列表。
+    DailyPaper.owner 只对 source=retest 有意义（日常卷为 NULL），因此不能
+    简单地按 owner 过滤所有试卷，否则日常卷会对普通用户全部消失。
+
+    6.9.61：从 views 迁入本模块，供试卷接口与首页汇总（dashboard_service）
+    共用同一可见性口径，避免两处过滤条件分叉。
     """
-    target_date = _local_date(target_date)
-    cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
-    results = []
-    for subject in Subject.objects.all().order_by("id"):
-        paper = DailyPaper.objects.filter(
-            paper_date=target_date, subject=subject
-        ).first()
-        results.append(
-            _subject_result(subject, target_date, cutoff_date, paper)
+    queryset = DailyPaper.objects.all()
+    if not (getattr(user, "is_authenticated", False) and user.is_staff):
+        queryset = queryset.filter(
+            Q(source=DailyPaper.SOURCE_DAILY) | Q(owner=user)
         )
-    return results
+    if source is not None:
+        queryset = queryset.filter(source=source)
+    return queryset
 
 
-def get_generation_status(target_date=None):
-    """返回指定日期的生成状态与题库可用量（只读，不写库）。
+def generation_status_summary(target_date=None):
+    """当日生成状态顶层字段（不含按学科明细），只读、不写库。
 
-    顶层字段保持旧契约（has_paper / paper_id / by_difficulty /
-    total_available / can_generate / message / paper_date 一个不少），
-    只新增 subjects 数组（按学科明细）。
+    6.9.61：从 get_generation_status 拆出，首页汇总只需要 has_paper / can_generate，
+    避免为按学科明细支付整卷预演开销。字段与语义与原 get_generation_status
+    顶层完全一致（has_paper / paper_id / by_difficulty / total_available /
+    can_generate / message / paper_date）。
     """
     target_date = _local_date(target_date)
     existing = _paper_queryset(target_date).first()
@@ -454,8 +457,40 @@ def get_generation_status(target_date=None):
         "total_available": total_available,
         "can_generate": dry["ok"],
         "message": dry["message"],
-        "subjects": get_generation_status_by_subject(target_date),
     }
+
+
+def get_generation_status_by_subject(target_date=None):
+    """按学科返回当日可用题数 / 是否可出卷 / 已有卷 ID（只读）。
+
+    返回列表按学科 ID 升序；没有任何学科时返回空列表。
+    """
+    target_date = _local_date(target_date)
+    cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
+    results = []
+    for subject in Subject.objects.all().order_by("id"):
+        paper = DailyPaper.objects.filter(
+            paper_date=target_date, subject=subject
+        ).first()
+        results.append(
+            _subject_result(subject, target_date, cutoff_date, paper)
+        )
+    return results
+
+
+def get_generation_status(target_date=None):
+    """返回指定日期的生成状态与题库可用量（只读，不写库）。
+
+    顶层字段保持旧契约（has_paper / paper_id / by_difficulty /
+    total_available / can_generate / message / paper_date 一个不少），
+    只新增 subjects 数组（按学科明细）。
+
+    6.9.61：顶层字段由 generation_status_summary 计算，本函数追加 subjects。
+    """
+    target_date = _local_date(target_date)
+    data = generation_status_summary(target_date)
+    data["subjects"] = get_generation_status_by_subject(target_date)
+    return data
 
 
 def get_or_create_daily_paper(target_date=None, subject=None, rng=None):

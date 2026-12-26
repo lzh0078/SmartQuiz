@@ -45,7 +45,9 @@ from .paper_service import (
     get_or_create_retest_paper,
     practice_candidate_queryset,
     preview_subject_rule,
+    visible_papers_for_user as _visible_papers_for_user,
 )
+from .dashboard_service import build_dashboard_summary
 from .feedback_service import (
     FeedbackValidationError,
     apply_report_update,
@@ -316,22 +318,6 @@ class KnowledgePointViewSet(viewsets.ModelViewSet):
         return super().destroy(request, *args, **kwargs)
 
 
-def _visible_papers_for_user(user, *, source=None):
-    """6.9.36 用户隔离：日常卷全员共享；重练卷仅归属用户与管理员可见。
-
-    DailyPaper.owner 只对 source=retest 有意义（日常卷为 NULL），因此不能
-    简单地按 owner 过滤所有试卷，否则日常卷会对普通用户全部消失。
-    """
-    queryset = DailyPaper.objects.all()
-    if not (getattr(user, "is_authenticated", False) and user.is_staff):
-        queryset = queryset.filter(
-            Q(source=DailyPaper.SOURCE_DAILY) | Q(owner=user)
-        )
-    if source is not None:
-        queryset = queryset.filter(source=source)
-    return queryset
-
-
 class TodayPaperView(RetrieveAPIView):
     """今日试卷：不存在返回 404 + 明确 code，供前端展示空态。
 
@@ -408,10 +394,11 @@ class PaperListView(ListAPIView):
     def get_queryset(self):
         # 6.9.52：专项练习卷（source=practice）只在「专项练习」自己的记录入口展示，
         # 不混入每日/历史卷列表，保持既有列表语义不变。
+        # 6.9.61：同日多学科卷以 id 倒序作稳定次序（与首页汇总取「最近 30 份」一致）。
         return (
             _visible_papers_for_user(self.request.user)
             .exclude(source=DailyPaper.SOURCE_PRACTICE)
-            .order_by("-paper_date")
+            .order_by("-paper_date", "-id")
         )
 
 
@@ -1813,4 +1800,26 @@ class LearningStatsView(APIView):
             request.user, days=days, weak_limit=weak_limit
         )
         payload["code"] = "LEARNING_STATS_OK"
+        return Response(payload)
+
+
+class DashboardSummaryView(APIView):
+    """GET /api/dashboard/summary/：首页四卡片聚合（6.9.61，只读，登录用户）。
+
+    一次请求替代首页旧的多请求聚合（全量题目列表 + 试卷列表 + 最多 30 次
+    逐卷答案请求 + 状态 + 今日卷详情），口径见 dashboard_service 模块文档。
+    返回：
+      - counts：questions（题库总数）/ subjects（学科总数）；
+      - mine：papers_considered（窗口内可见非练习卷数，最多 30）/ readable
+        （其中已解锁可读卷数）/ answered / correct（当前用户作答数 / 答对数）；
+      - today：has_paper / can_generate / subject_count / paper_id /
+        question_count / answer_unlock_at。
+    """
+
+    authentication_classes = [SessionAuthentication401]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        payload = build_dashboard_summary(request.user)
+        payload["code"] = "DASHBOARD_SUMMARY_OK"
         return Response(payload)

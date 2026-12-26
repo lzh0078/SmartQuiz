@@ -7,16 +7,24 @@ cd backend
 .venv/bin/python manage.py test apps.questions
 ```
 
-222 项，覆盖：
+446 项（约 5 分钟，完整跑在临时测试库上），按测试文件覆盖：
 
 - 认证与 CSRF（登录、登出、错误口令、Referer 兜底、上游 TLS 场景）
 - 权限边界（匿名读试卷、普通用户改题、管理员接口 403/401）
-- 抽题与组卷（难度配比、30 天去重、学科隔离、题量不足跳过、历史卷快照）
-- 答题与解锁（解锁前不返回答案、重复提交、判分）
+- 用户隔离（普通用户只能看到自己的重练卷/练习卷、作答、错题、反馈）
+- 抽题与组卷（难度配比、30 天去重、学科隔离、数学 19 题、C 30 题、历史卷快照）
+- 自定义出卷规则（按学科配置、版本冲突、生效期、审计日志、只读预览）
+- 答题与解锁（解锁前不返回答案、重复提交、判分、填空/解答自评）
+- 提交后反馈报告（解锁前只给完成情况、未解锁不泄露答案）
+- 错题本与重练（自动沉淀、连续答对 2 次掌握、重练卷生成与可见性）
+- 专项练习（按学科/知识点/题型/难度/关键词/手动选题组卷、结果计入错题本）
+- 学习统计（趋势、薄弱知识点、重练进度）
+- 首页汇总（`/api/dashboard/summary/`：单请求聚合四卡片、窗口边界与解锁过滤、匿名 401）
 - 导入（幂等去重、分批事务、质量闸门；网页导入的大小/行数/学科一致/权限）
-- 报错反馈（重复提交、状态流转、`handled_at`）
+- 近似题查重（指纹骨架、阈值边界、完全重复/高度相似/答案不一致、只读不拦截）
+- 报错反馈（重复提交、状态机流转、管理员回复/内部备注/处理历史）
 - 注册（三档开关、邀请码、防枚举、限速、CSRF、新用户无管理权限）
-- 安全加固（`/admin/` 内网限制、登录审计、登录限速已移除后的行为）
+- 安全加固（`/admin/` 内网限制、登录审计、注册限速 429）
 
 约定：
 
@@ -26,15 +34,28 @@ cd backend
 
 ## 前端
 
+全部用 Node 内置 `node:test`，零额外依赖。只有 `tests/*.test.mjs` 是测试（`lim_real_samples.mjs` 是样本数据）：
+
 ```bash
 cd frontend
-node tests/mathNormalize.test.mjs      # 20 项：伪 LaTeX 归一化
-node tests/textClean.test.mjs          #  7 项：解析清洗、时间格式、hash 截断
+node --test tests/*.test.mjs     # 139 项
+# 或逐个：
+node tests/mathNormalize.test.mjs      # 25 项：伪 LaTeX 归一化
+node tests/feedbackRule.test.mjs       # 18 项：反馈状态机/文案
+node tests/blankLine.test.mjs          # 13 项：题干空行/换行展示
 node tests/importRegistration.test.mjs # 12 项：导入与注册的纯函数
+node tests/wrongBook.test.mjs          # 12 项：错题本状态与文案
+node tests/stats.test.mjs              # 11 项：学习统计格式化
+node tests/paperReport.test.mjs        #  8 项：提交后反馈报告
+node tests/practice.test.mjs           #  8 项：专项练习表单/校验
+node tests/textClean.test.mjs          #  7 项：解析清洗、时间格式、hash 截断
+node tests/dailyPaperDesktop.test.mjs  #  6 项：桌面整卷平铺
+node tests/dashboard.test.mjs          #  6 项：首页四卡片与四态文案
+node tests/nearDuplicate.test.mjs      #  5 项：近似题提示展示
+node tests/questionCopy.test.mjs       #  4 项：题目一键复制文本
+node tests/mathTextLayout.test.mjs     #  3 项：公式排版/行高
 node tests/optionLineHeight.test.mjs   #  1 项：选项行高（防公式重叠）
 ```
-
-合计 40 项，用 Node 内置 `node:test`，零额外依赖。
 
 覆盖的重点：
 
@@ -43,6 +64,7 @@ node tests/optionLineHeight.test.mjs   #  1 项：选项行高（防公式重叠
 - 归一化失败降级为纯文本、不抛错
 - 解析清洗只删来源备注，不误删正文
 - 导入文件名/大小/行数的前端前置判断；注册表单的邀请码必填、确认密码一致
+- 首页汇总的 loading / error / 匿名 / 正常四态，解锁倒计时只在未解锁时走表
 
 > 注意：`node --test` 在某些沙箱里会因 spawn 限制失败（`EPERM`），
 > 直接 `node tests/xxx.test.mjs` 即可。
@@ -50,7 +72,7 @@ node tests/optionLineHeight.test.mjs   #  1 项：选项行高（防公式重叠
 ## 页面级验证
 
 `scripts/verify/*.cjs` 用 Playwright（`channel: 'msedge'`）打开真实页面，检查
-KaTeX 是否渲染、有无 `katex-error`、选项是否被裁切。需要先起 dev server：
+KaTeX 是否渲染、有无 `katex-error`、选项是否被裁切、移动端卡片/弹窗布局等。需要先起 dev server：
 
 ```bash
 cd frontend && npm run dev      # 127.0.0.1:5173

@@ -14,7 +14,7 @@ cron ──> manage.py generate_daily_paper  （每日 00:05）
 cron ──> sqlite3 .backup                 （每日 03:30）
 ```
 
-没有 Redis、Celery、消息队列；出卷与备份都是普通 cron。
+没有 Redis、Celery、消息队列；出卷与备份都是普通 cron。生产是**单进程 uvicorn**（同步视图在线程池里执行），因此接口开销按「请求次数 × 单次 CPU」放大，前端页面应尽量用聚合接口而不是串行多请求（见「前端·首页汇总」）。
 
 ## 单端口如何同时服务 API 和 SPA
 
@@ -29,44 +29,76 @@ cron ──> sqlite3 .backup                 （每日 03:30）
 | 关注点 | 做法 |
 |---|---|
 | 认证 | Django Session + 显式 CSRF 校验（DRF `APIView` 默认 csrf_exempt，项目在 `auth_views._enforce_csrf()` 里自己校验） |
-| 答案泄漏 | 解锁前答案接口返回 `locked`，不返回 `answer`/`explanation` 字段 |
-| `/admin/` | `AdminLanOnlyMiddleware`：默认仅 `192.168.1.0/24`（可配），公网请求 403 |
-| 登录爆破 | `LoginAuditMiddleware` 只记录成功/失败到 `logs/auth_audit.jsonl`，**不计数、不锁 IP、不返回 429** |
+| 答案泄漏 | 解锁前答案接口返回 `409 ANSWER_LOCKED`，不返回 `answer`/`explanation` 字段；卷面接口也只含题干与选项 |
+| `/admin/` | `AdminLanOnlyMiddleware`：默认仅内网网段（可配），公网请求 403 |
+| 登录爆破 | `LoginAuditMiddleware` 只记录成功/失败到 `logs/auth_audit.jsonl`，**不计数、不锁 IP、不返回 429**（抗爆破交给反向代理限速） |
+| 注册限速 | `register_rate.py`：10 次/小时/IP，超限 429，只记 IP/用户名/结果，不记密码 |
 | 上游 TLS | `PublicHttpsSchemeMiddleware`：给 `PUBLIC_HTTPS_HOSTS` 的请求强制 `X-Forwarded-Proto: https`，否则 DRF 的 CSRF Referer 兜底会失效 |
-| 权限 | 题库写操作仅管理员；报错提交需登录；报错列表仅管理员 |
+| 权限 | 题库写操作、导入、出卷规则、反馈处理仅管理员；普通登录用户只能读脱敏题面、答题、报错、用错题本/专项练习/统计 |
+| 用户隔离 | `visible_papers_for_user`（日常卷全员共享；重练/练习卷仅归属者与管理员可见）；提交/答案/报告对他人卷一律 404 |
 
-## 抽题与组卷
-
-`paper_service.py`：
+## 抽题与组卷（`paper_service.py`）
 
 1. 候选集 = `status='published'` **且** `review_status='approved'`（两个门禁都要过）；
-2. 按学科隔离：`subject` 为空是历史综合卷，不为空只取该学科；
-3. 难度配比：6 简单 / 10 中等 / 4 困难，共 20 题；
-4. 30 天去重：查该学科近 30 天已用过的题，优先未用过的；
-5. 单科不足 20 题时**跳过该科**（不出半张卷），单科失败不影响其他科；
-6. 组卷结果写入 `PaperQuestion.snapshot`（题干、选项、答案快照），保证历史卷不受题库后续修改影响。
+2. 按学科隔离：`subject` 为空是历史综合卷，不为空只取该学科；每个学科每天一份（`(paper_date, subject)` 部分唯一约束）；
+3. 卷型由学科决定：数学 → `math_paper_selection`（19 题 = 8 单选 + 5 填空 + 6 解答）；C 程序设计 → `c_paper_selection`（30 题 = 10 单选 + 10 填空 + 6 程序阅读 + 4 程序设计，按题干特征分区、分区不借题）；其余自动抽题 6 简单 / 10 中等 / 4 困难共 20 题；
+4. 自定义规则优先：存在生效的 `DailyPaperRule` 时走 `rule_selection`（最大流抽题，严格按题型/难度配额），支持版本号乐观锁、变更审计与只读预览；历史卷不被回改；
+5. 30 天去重：查该学科近 30 天已用过的题，优先未用过的（fresh），不足时复用并标记 `reused`；
+6. 学科可用题数不足门槛时**跳过该科**（不出半张卷），单科失败不影响其他科；
+7. 组卷结果写入 `PaperQuestion.snapshot`（题干、选项、答案快照），保证历史卷不受题库后续修改影响；`answer_unlock_at = 生成时刻 + 30 分钟` 一次性写入。
+
+## 错题本与重练（`wrong_book_service.py`）
+
+- 任意一次判错（含填空/解答自评「答错」）即沉淀 `WrongQuestion`（同一 `(user, question)` 唯一）；
+- 连续答对 2 次自动写 `mastered_at`；再答错清零并退出已掌握；
+- 重练卷 `DailyPaper.source='retest'`、`owner=当前用户`，当天同筛选未提交可复用；
+- 错题本接口只读聚合，`snapshot` 冻结最近一次答错时的题面/答案/解析。
+
+## 专项练习（`views.PracticePaperView` + `paper_service.create_practice_paper`）
+
+- 两种组卷：条件抽题（学科/知识点/题型/难度/关键词，随机取 `min(limit, 候选数)`）或自选题目（1-50 道，按传入顺序）；
+- 生成 `DailyPaper.source='practice'`、`owner=当前用户`，`answer_unlock_at` = 生成时刻（答案即时可见），不占每日卷规则与 30 天去重；
+- `POST /api/practice/papers/{id}/grade/` 逐题提交，立即返回对错与解析，判分写 `AnswerRecord` 并沉淀错题。
+
+## 学习统计与首页汇总（只读聚合）
+
+- `stats_service.build_learning_stats`：按当前用户 `AnswerRecord` / `WrongQuestion` 聚合正确率趋势（7/14/30 天，按 Asia/Shanghai 自然日归桶）、薄弱知识点、错题重练进度；
+- `dashboard_service.build_dashboard_summary`：首页四卡片一次请求返回（题库/学科总数、最近 30 份可见非练习卷中已解锁卷的作答数与答对数、今日试卷信息），
+  取代早期「拉全量题目列表 + 试卷列表 + 逐卷答案接口最多 30 次」的多请求聚合；
+- `stats_service` / `dashboard_service` 的今日状态复用 `paper_service.generation_status_summary`
+  （只算顶层 `has_paper/can_generate`，不做按学科整卷预演）。
+
+## 近似题查重（`duplication_service.py`）
+
+- 纯 Python：文本归一化 → 指纹骨架 → 3-gram 倒排索引 → Jaccard 相似度，默认阈值 0.9；
+- 只读：`manage.py find_near_duplicates` 输出完全重复 / 高度相似 / 答案不一致清单，不自动合并或删除；
+- 导入校验与正式导入对新题给出近似题提示（`near_duplicate` / `near_duplicates[]`），只提示不拦截。
 
 ## 前端
 
 Vue 3 + Vite + Element Plus + Pinia。关键点：
 
-- `MathText.vue`：三段式渲染（纯公式 → display；中英混排 → 按 CJK 边界切段；无数学标记 → 原样插值）；
-- `utils/mathNormalize.js`：14 条规则把「伪 LaTeX」归一化后再交给 KaTeX；
+- `MathText.vue`：三段式渲染（纯公式 → display；中英混排 → 按 CJK 边界切段；无数学标记 → 原样插值）；支持 `$...$` 行内定界符；保留 `\n` 换行与行首空白（多行 C 代码题干不被折叠）；KaTeX 段重置 `white-space: normal`；
+- `utils/mathNormalize.js`：规则化把「伪 LaTeX」归一化后再交给 KaTeX；
 - `utils/textClean.js`：清理解析里的录入备注、格式化时间、截断 hash；
-- 所有 KaTeX 渲染失败都静默降级为纯文本，绝不抛错。
+- 所有 KaTeX 渲染失败都静默降级为纯文本，绝不抛错；
+- 纯展示/格式化逻辑抽到 `src/utils/*.js`，用 Node 内置 `node:test` 直接单测（不引入 Vue 运行时）；
+- 桌面端每日卷整卷平铺、整卷一次提交；移动端卡片 + 答题弹窗；
+- 首页 `DashboardView` 只调一次 `GET /api/dashboard/summary/`；匿名时该接口 401，前端降级展示并单独取 `GET /api/subjects/` 显示学科数。
 
-## 导入与注册（6.9.25）
+## 导入与注册
 
-**导入**：`scripts/../import_service.py` 是唯一实现，CLI 与网页 API 共用，避免两套校验规则分叉。
+**导入**：`import_service.py` 是唯一实现，CLI（`manage.py import_questions`）与网页 API 共用，避免两套校验规则分叉。
 
 - 网页接口仅管理员可用；上传在内存解析（`MemoryFileUploadHandler`），不落临时文件；
 - 上限 5 MB / 2000 行，UTF-8，`.jsonl`/`.json`/`.csv`，扩展名与 `Content-Type` 必须匹配；
 - 文件内 `subject` 必须与请求参数一致，防止整批灌错学科；
-- 正式导入必须带 `confirm=true`（先 preview 再 apply），按 `content_hash` 幂等。
+- 正式导入必须带 `confirm=true`（先 preview 再 apply），按 `content_hash` 幂等；
+- 校验/导入时附带近似题提示，批次报告留痕。
 
 **注册**：三档开关 `SMARTQUIZ_REGISTRATION_MODE` = `closed` / `invite`（默认）/ `open`。
 
 - `invite` 用常量时间比较邀请码；邀请码缺失时整体退化为 `closed`（fail-closed）；
 - `open` 模式建号后 `is_active=False`，需管理员在 Admin 启用——开放注册≠开放权限；
 - 用户名不合法与已存在返回**同文案同状态码**，避免枚举；
-- 注册接口独立限速（10 次/小时/IP），与登录限速互不影响；审计只记 IP/用户名/结果，不记密码。
+- 注册接口独立限速（10 次/小时/IP），与登录审计互不影响。
