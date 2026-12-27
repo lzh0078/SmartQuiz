@@ -64,6 +64,8 @@ SECURE_SSL_REDIRECT = False
 
 # 中间件顺序：Security → WhiteNoise → 其余保持原序（C4 已验证）
 MIDDLEWARE = [
+    # 6.9.62 慢请求观测：最外层记录完整耗时（阈值见 settings.SLOW_REQUEST_LOG_MS）
+    'apps.questions.slow_request.SlowRequestLogMiddleware',
     'django.middleware.security.SecurityMiddleware',
     # 6.9.6 公网暴露治理：/admin/ 仅内网可达（登录审计见 apps.questions.login_rate）
     'apps.questions.admin_lan_guard.AdminLanOnlyMiddleware',

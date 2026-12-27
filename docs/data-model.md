@@ -1,6 +1,6 @@
 # 数据模型
 
-全部在一个 app `apps/questions` 里，共 13 张业务表（另有 Django 自带的 `auth_user` / `django_session` 等）。迁移 `0001` ~ `0015`。
+全部在一个 app `apps/questions` 里，共 13 张业务表（另有 Django 自带的 `auth_user` / `django_session` 等）。迁移 `0001` ~ `0016`。
 
 ```
 Subject ──< KnowledgePoint
@@ -75,3 +75,5 @@ Subject ──< KnowledgePoint
 
 > 注册不引入新表：用 Django `User.is_active` 区分「可登录」与「待管理员启用」，注册/拒绝事件写入审计日志。
 > 首页汇总（`/api/dashboard/summary/`）与学习统计（`/api/stats/overview/`）都是只读聚合，不建表、不写库。
+>
+> 6.9.62（迁移 0016）只加索引、不新增表：`Question(subject, review_status, difficulty)` → `q_subject_review_diff_idx`（题库管理页服务端筛选）；`AnswerRecord(user, paper)` → `answerrecord_user_paper_idx`（按用户 + 试卷聚合作答）。

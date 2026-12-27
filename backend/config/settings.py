@@ -48,6 +48,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # 6.9.62 慢请求观测：最外层记录完整耗时，超过阈值写 WARNING（不改响应）
+    'apps.questions.slow_request.SlowRequestLogMiddleware',
     'django.middleware.security.SecurityMiddleware',
     # 6.9.8-B：公网域名请求强制识别为 HTTPS（让 CSRF 来源校验生效）
     'apps.questions.proxy_scheme.PublicHttpsSchemeMiddleware',
@@ -75,6 +77,9 @@ PUBLIC_HTTPS_HOSTS = []
 
 # 6.9.7 安全审计日志开关：本地默认关闭，生产 settings_prod 显式 True
 AUDIT_LOG_ENABLED = False
+
+# 6.9.62 慢请求日志阈值（毫秒）：超过即写 WARNING 到 smartquiz.slow（见 slow_request.py）
+SLOW_REQUEST_LOG_MS = int(os.environ.get('SMARTQUIZ_SLOW_REQUEST_MS', '500') or 500)
 
 ROOT_URLCONF = 'config.urls'
 

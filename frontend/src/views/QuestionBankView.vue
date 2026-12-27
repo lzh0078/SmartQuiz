@@ -36,7 +36,7 @@
             placeholder="搜索题干"
             clearable
             style="width: 200px"
-            @input="resetPage"
+            @input="onKeywordInput"
           />
         </el-form-item>
         <el-form-item label="学科">
@@ -62,7 +62,7 @@
             clearable
             filterable
             style="width: 180px"
-            @change="resetPage"
+            @change="onFilterChange"
           >
             <el-option
               v-for="k in kpOptionsForFilter"
@@ -78,7 +78,7 @@
             placeholder="全部题型"
             clearable
             style="width: 140px"
-            @change="resetPage"
+            @change="onFilterChange"
           >
             <el-option
               v-for="t in typeOptions"
@@ -94,7 +94,7 @@
             placeholder="全部难度"
             clearable
             style="width: 130px"
-            @change="resetPage"
+            @change="onFilterChange"
           >
             <el-option
               v-for="d in difficultyOptions"
@@ -111,7 +111,7 @@
 
       <!-- 列表 -->
       <el-table
-        :data="pagedQuestions"
+        :data="questions"
         v-loading="loading"
         border
         stripe
@@ -153,8 +153,10 @@
           v-model:page-size="pageSize"
           :page-sizes="[5, 10, 20, 50]"
           layout="total, sizes, prev, pager, next, jumper"
-          :total="filteredQuestions.length"
+          :total="total"
           background
+          @current-change="loadQuestions"
+          @size-change="onPageSizeChange"
         />
       </div>
 
@@ -351,6 +353,11 @@ import MathText from '../components/MathText.vue'
 import ReportDialog from '../components/ReportDialog.vue'
 import { cleanExplanation, formatTime, shortHash } from '../utils/textClean.js'
 import {
+  buildQuestionListParams,
+  normalizeQuestionPage,
+  nextPageAfterDelete,
+} from '../utils/questionBank.js'
+import {
   getQuestions,
   getQuestion,
   createQuestion,
@@ -388,6 +395,7 @@ const statusOptions = [
 ]
 
 const questions = ref([])
+const total = ref(0)
 const subjects = ref([])
 const allKnowledgePoints = ref([])
 const loading = ref(false)
@@ -402,6 +410,8 @@ const typeFilter = ref('')
 const difficultyFilter = ref(null)
 const page = ref(1)
 const pageSize = ref(10)
+let requestSeq = 0
+let keywordTimer = null
 
 // 弹窗
 const detailVisible = ref(false)
@@ -483,58 +493,96 @@ const kpOptionsForForm = computed(() => {
   return allKnowledgePoints.value.filter((k) => k.subject === form.value.subject)
 })
 
-const filteredQuestions = computed(() =>
-  questions.value.filter((q) => {
-    if (keyword.value && !String(q.content || '').includes(keyword.value.trim())) return false
-    if (subjectFilter.value && q.subject !== subjectFilter.value) return false
-    if (
-      knowledgePointFilter.value &&
-      !(q.knowledge_points || []).includes(knowledgePointFilter.value)
-    ) return false
-    if (typeFilter.value && q.question_type !== typeFilter.value) return false
-    if (difficultyFilter.value && q.difficulty !== difficultyFilter.value) return false
-    return true
-  }),
-)
-const pagedQuestions = computed(() => {
-  const start = (page.value - 1) * pageSize.value
-  return filteredQuestions.value.slice(start, start + pageSize.value)
-})
-
-function resetPage() {
-  page.value = 1
+// 6.9.62：筛选与分页全部交给服务端（GET /api/questions/?page=&page_size=&...），
+// 页面只保存当前页数据与总数，避免一次拉全量 2695 题（约 0.86 MB / 1.27 s）。
+function cancelKeywordTimer() {
+  if (keywordTimer) {
+    clearTimeout(keywordTimer)
+    keywordTimer = null
+  }
 }
+
+function onKeywordInput() {
+  cancelKeywordTimer()
+  keywordTimer = setTimeout(() => {
+    keywordTimer = null
+    page.value = 1
+    loadQuestions()
+  }, 300)
+}
+
+function onFilterChange() {
+  cancelKeywordTimer()
+  page.value = 1
+  loadQuestions()
+}
+
 function onSubjectFilterChange() {
   knowledgePointFilter.value = null
-  resetPage()
+  onFilterChange()
 }
+
+function onPageSizeChange() {
+  cancelKeywordTimer()
+  page.value = 1
+  loadQuestions()
+}
+
 function resetFilters() {
+  cancelKeywordTimer()
   keyword.value = ''
   subjectFilter.value = null
   knowledgePointFilter.value = null
   typeFilter.value = ''
   difficultyFilter.value = null
-  resetPage()
+  page.value = 1
+  loadQuestions()
 }
 
-async function loadAll() {
+async function loadQuestions() {
+  const seq = ++requestSeq
   loading.value = true
   errorMessage.value = ''
   try {
-    const [qList, sList, kList] = await Promise.all([
-      getQuestions(),
-      getSubjects(),
-      getKnowledgePoints(),
-    ])
-    questions.value = Array.isArray(qList) ? qList : []
-    subjects.value = Array.isArray(sList) ? sList : []
-    allKnowledgePoints.value = Array.isArray(kList) ? kList : []
+    const params = buildQuestionListParams(
+      {
+        keyword: keyword.value,
+        subject: subjectFilter.value,
+        knowledgePoint: knowledgePointFilter.value,
+        questionType: typeFilter.value,
+        difficulty: difficultyFilter.value,
+      },
+      page.value,
+      pageSize.value,
+    )
+    const res = await getQuestions(params)
+    if (seq !== requestSeq) return
+    const { items, total: count } = normalizeQuestionPage(res)
+    questions.value = items
+    total.value = count
   } catch (error) {
+    if (seq !== requestSeq) return
     errorMessage.value = extractApiErrorMessage(error, '加载题库失败')
     if (isAuthError(error)) loginHint.value = true
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
+}
+
+async function loadMeta() {
+  try {
+    const [sList, kList] = await Promise.all([getSubjects(), getKnowledgePoints()])
+    subjects.value = Array.isArray(sList) ? sList : []
+    allKnowledgePoints.value = Array.isArray(kList) ? kList : []
+  } catch (error) {
+    errorMessage.value = extractApiErrorMessage(error, '加载题库基础数据失败')
+    if (isAuthError(error)) loginHint.value = true
+  }
+}
+
+async function loadAll() {
+  cancelKeywordTimer()
+  await Promise.all([loadMeta(), loadQuestions()])
 }
 
 function isCorrect(question, label) {
@@ -556,7 +604,7 @@ async function handleDetail(row) {
     detailVisible.value = true
   } catch (error) {
     errorMessage.value = extractApiErrorMessage(error, '加载题目详情失败')
-    if (shouldRefreshAfterError(error)) await loadAll()
+    if (shouldRefreshAfterError(error)) await loadQuestions()
   }
 }
 
@@ -629,7 +677,7 @@ async function handleEdit(row) {
     dialogVisible.value = true
   } catch (error) {
     errorMessage.value = extractApiErrorMessage(error, '加载题目失败')
-    if (shouldRefreshAfterError(error)) await loadAll()
+    if (shouldRefreshAfterError(error)) await loadQuestions()
   }
 }
 
@@ -720,12 +768,12 @@ async function submitForm() {
       ElMessage.success('题目已更新')
     }
     dialogVisible.value = false
-    await loadAll()
+    await loadQuestions()
   } catch (error) {
     const action = dialogMode.value === 'create' ? '新增题目失败' : '更新题目失败'
     ElMessage.error(extractApiErrorMessage(error, action))
     if (isAuthError(error)) loginHint.value = true
-    if (shouldRefreshAfterError(error)) await loadAll()
+    if (shouldRefreshAfterError(error)) await loadQuestions()
   } finally {
     submitting.value = false
   }
@@ -744,11 +792,13 @@ async function handleDelete(row) {
   try {
     await deleteQuestion(row.id)
     ElMessage.success('题目已删除')
-    await loadAll()
+    // 6.9.62：当前页最后一条被删后回退上一页，避免停留在空页
+    page.value = nextPageAfterDelete(page.value, questions.value.length - 1)
+    await loadQuestions()
   } catch (error) {
     ElMessage.error(extractApiErrorMessage(error, '删除题目失败'))
     if (isAuthError(error)) loginHint.value = true
-    if (shouldRefreshAfterError(error)) await loadAll()
+    if (shouldRefreshAfterError(error)) await loadQuestions()
   }
 }
 
@@ -758,6 +808,7 @@ onMounted(() => {
   window.addEventListener('resize', syncNarrow)
 })
 onUnmounted(() => {
+  cancelKeywordTimer()
   if (typeof window !== 'undefined') window.removeEventListener('resize', syncNarrow)
 })
 </script>

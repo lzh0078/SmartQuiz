@@ -240,6 +240,13 @@ class Question(models.Model):
                 name="uniq_question_subject_hash",
             )
         ]
+        # 6.9.62：题库管理页服务端筛选（学科 + 审核状态 + 难度）复合索引
+        indexes = [
+            models.Index(
+                fields=["subject", "review_status", "difficulty"],
+                name="q_subject_review_diff_idx",
+            )
+        ]
 
     def save(self, *args, **kwargs):
         """
@@ -573,6 +580,13 @@ class AnswerRecord(models.Model):
             models.UniqueConstraint(
                 fields=["paper", "question", "user"],
                 name="uniq_answer_paper_question_user",
+            )
+        ]
+        # 6.9.62：按用户 + 试卷聚合作答（首页汇总 / 试卷报告 / 解锁判断）复合索引
+        indexes = [
+            models.Index(
+                fields=["user", "paper"],
+                name="answerrecord_user_paper_idx",
             )
         ]
 

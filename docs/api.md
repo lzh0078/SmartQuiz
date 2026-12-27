@@ -18,7 +18,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| `GET` | `/api/questions/` | 登录 | 返回**裸数组**（无服务端分页，全量）；仅支持 `?review_status=` 过滤；管理员得完整字段，普通用户得脱敏字段（无答案/解析/审核态） |
+| `GET` | `/api/questions/` | 登录 | 不带 `page/page_size` 返回**裸数组**（兼容旧契约）；带任一返回分页结构 `{count, page, page_size, total_pages, results}`（`page_size` 默认 20、最大 100）；服务端筛选：`subject`、`knowledge_point`、`question_type`、`difficulty`（1-3）、`search`（题干包含）、`review_status`（非法值忽略）；非法分页/数字/题型/难度参数返回 400；管理员得完整字段，普通用户得脱敏字段（无答案/解析/审核态） |
 | `POST` | `/api/questions/` | 管理员 | 新增题目（题干 / 选项 / 答案 / 知识点）；同 `content_hash` 冲突返回 400 |
 | `GET/PATCH/DELETE` | `/api/questions/{id}/` | 登录 / 管理员 / 管理员 | 详情 / 编辑 / 删除 |
 | `POST` | `/api/questions/{id}/review/` | 管理员 | 审核：`{review_status}` 三态 `needs_review/approved/rejected`；置 `approved` 同时置 `status=published` |
@@ -44,7 +44,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| `GET` | `/api/papers/status/` | 登录 | 生成状态与题库可用量；`?date=YYYY-MM-DD`；顶层 `has_paper/paper_id/by_difficulty/total_available/can_generate/message/paper_date` + `subjects[]` 按学科明细 |
+| `GET` | `/api/papers/status/` | 登录 | 生成状态与题库可用量；`?date=YYYY-MM-DD`；顶层 `has_paper/paper_id/by_difficulty/total_available/can_generate/message/paper_date` + `subjects[]` 按学科明细；`&brief=1` 轻量模式（每日试卷页使用）：顶层不变，`subjects[]` 仅 `subject_id/subject_name/has_paper/paper_id/can_generate`（已有卷或非今日不做逐学科预演；仅今日无卷学科补跑预演并带 `reason`）；只统计 `source=daily` 日常卷 |
 | `POST` | `/api/papers/generate/` | 管理员 | 手动出卷（幂等）；已生成返回 200 `created=false`，新生成 201；题库不足 409 |
 | `GET` | `/api/papers/today/` | 登录 | 当天全部学科卷：保留旧单卷字段 + `papers[]`；`?subject={id}` 返回该学科单卷且字段与旧结构完全一致 |
 | `GET` | `/api/papers/` | 登录 | 历史卷列表（按 `paper_date` 倒序、同日按 `id` 倒序）；排除练习卷；普通用户不含他人重练卷 |
@@ -121,4 +121,5 @@
 - 未登录写操作 → 401；非管理员访问管理接口 → 403；
 - 报错重复提交返回 200 + `{"code": "REPORT_EXISTS", "id": ...}`；
 - 所有时间字段为 ISO 8601（Django `USE_TZ=True`，数据库 UTC，接口按带时区时间输出）；
-- 分页接口统一 `{count, page, page_size, total_pages, results}`；`/api/questions/` 与 `/api/papers/` 返回裸数组（无服务端分页）。
+- 分页接口统一 `{count, page, page_size, total_pages, results}`；`/api/questions/` 带 `page/page_size` 返回分页结构、不带时返回裸数组（兼容旧契约）；`/api/papers/` 仍返回裸数组（无服务端分页）。
+- 慢请求日志：响应耗时 ≥ `SLOW_REQUEST_LOG_MS`（默认 500ms，环境变量 `SMARTQUIZ_SLOW_REQUEST_MS` 可调）记 WARNING 到 `smartquiz.slow`，跳过 `/static/`、`/assets/`，不改变响应。

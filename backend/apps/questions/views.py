@@ -41,6 +41,7 @@ from .paper_service import (
     create_practice_paper,
     generate_all_subjects,
     get_generation_status,
+    get_generation_status_brief,
     get_or_create_daily_paper,
     get_or_create_retest_paper,
     practice_candidate_queryset,
@@ -175,12 +176,58 @@ class QuestionViewSet(viewsets.ModelViewSet):
             Question.objects.all()
             .select_related("subject")
             .prefetch_related("options", "knowledge_points")
-            .order_by("-created_at")
+            .order_by("-created_at", "-id")
         )
-        review_status = self.request.query_params.get("review_status")
+        return self._filter_queryset(queryset)
+
+    def _filter_queryset(self, queryset):
+        """6.9.62：服务端筛选（题库管理页分页使用），全部可选。
+
+        - review_status：沿用旧行为，仅合法值生效（非法值忽略）
+        - subject / knowledge_point：正整数 ID
+        - question_type：Question.TYPE_CHOICES 内
+        - difficulty：1-3
+        - search：题干包含（不区分大小写）
+        """
+        params = self.request.query_params
+        review_status = params.get("review_status")
         if review_status in dict(Question.REVIEW_CHOICES):
             queryset = queryset.filter(review_status=review_status)
+        subject_id = _optional_int(params.get("subject"), "subject")
+        if subject_id is not None:
+            queryset = queryset.filter(subject_id=subject_id)
+        kp_id = _optional_int(params.get("knowledge_point"), "knowledge_point")
+        if kp_id is not None:
+            queryset = queryset.filter(knowledge_points__id=kp_id)
+        qtype = params.get("question_type") or None
+        if qtype is not None:
+            if qtype not in dict(Question.TYPE_CHOICES):
+                raise ValidationError({"question_type": "不支持的题型"})
+            queryset = queryset.filter(question_type=qtype)
+        difficulty = _optional_int(params.get("difficulty"), "difficulty")
+        if difficulty is not None:
+            if difficulty not in (1, 2, 3):
+                raise ValidationError({"difficulty": "难度须为 1-3"})
+            queryset = queryset.filter(difficulty=difficulty)
+        search = (params.get("search") or "").strip()
+        if search:
+            queryset = queryset.filter(content__icontains=search)
         return queryset
+
+    def list(self, request, *args, **kwargs):
+        """6.9.62：带 page/page_size 时返回分页结构，不带时保持旧裸数组契约。
+
+        分页结构：{count, page, page_size, total_pages, results}（复用
+        _paginate_queryset）。非管理员仍由 get_serializer_class 输出脱敏字段。
+        """
+        params = request.query_params
+        if "page" in params or "page_size" in params:
+            queryset = self.filter_queryset(self.get_queryset())
+            payload = _paginate_queryset(
+                request, queryset, self.get_serializer_class(), default_page_size=20
+            )
+            return Response(payload)
+        return super().list(request, *args, **kwargs)
 
     def get_serializer_class(self):
         user = getattr(self.request, "user", None)
@@ -614,10 +661,18 @@ class PaperSubmitView(APIView):
 
 
 class PaperStatusView(APIView):
-    """生成状态与题库可用量（只读）。支持 ?date=YYYY-MM-DD。"""
+    """生成状态与题库可用量（只读）。支持 ?date=YYYY-MM-DD。
+
+    6.9.62：?brief=1 返回轻量模式（每日试卷页使用）：顶层字段不变，
+    subjects 仅含是否已出卷（不跑逐学科整卷预演），口径见
+    paper_service.get_generation_status_brief。
+    """
 
     def get(self, request):
         target_date = _parse_date(request.query_params.get("date"))
+        brief_raw = str(request.query_params.get("brief", "")).strip().lower()
+        if brief_raw in ("1", "true", "yes", "on"):
+            return Response(get_generation_status_brief(target_date))
         return Response(get_generation_status(target_date))
 
 

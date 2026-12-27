@@ -68,6 +68,14 @@ cron ──> sqlite3 .backup                 （每日 03:30）
 - `stats_service` / `dashboard_service` 的今日状态复用 `paper_service.generation_status_summary`
   （只算顶层 `has_paper/can_generate`，不做按学科整卷预演）。
 
+## 状态轻量化、服务端分页与慢请求观测（6.9.62）
+
+- `GET /api/papers/status/?brief=1`（`paper_service.get_generation_status_brief`）：顶层字段与完整模式同口径；`subjects[]` 只查当日是否已出卷（`subject_id/subject_name/has_paper/paper_id/can_generate`），只有「目标日期为今天且该学科无卷」才调用 `_subject_result` 只读预演得到准确的 `can_generate/reason`，已有卷或历史日期不再做逐学科整卷预演；
+- `_paper_queryset` 只认 `source=daily`：专项练习卷（`source=practice`）与重练卷（`source=retest`）不参与出卷状态、幂等判断与按学科状态查询；
+- 题库列表 `QuestionViewSet.list`：带 `page/page_size` 时复用 `_paginate_queryset` 返回分页结构，不带时保持旧裸数组；筛选全部在 SQL 层完成（`subject`/`knowledge_point`/`question_type`/`difficulty`/`search`/`review_status`）；
+- `slow_request.SlowRequestLogMiddleware` 位于 `MIDDLEWARE` 最外层：耗时 ≥ 阈值的请求记 WARNING 到 `smartquiz.slow`（方法/路径/状态码/耗时/用户 ID），跳过 `/static/`、`/assets/`，记录异常不影响响应；
+- 索引：迁移 0016 新增 `Question(subject, review_status, difficulty)` 与 `AnswerRecord(user, paper)` 两个复合索引。
+
 ## 近似题查重（`duplication_service.py`）
 
 - 纯 Python：文本归一化 → 指纹骨架 → 3-gram 倒排索引 → Jaccard 相似度，默认阈值 0.9；
@@ -84,7 +92,8 @@ Vue 3 + Vite + Element Plus + Pinia。关键点：
 - 所有 KaTeX 渲染失败都静默降级为纯文本，绝不抛错；
 - 纯展示/格式化逻辑抽到 `src/utils/*.js`，用 Node 内置 `node:test` 直接单测（不引入 Vue 运行时）；
 - 桌面端每日卷整卷平铺、整卷一次提交；移动端卡片 + 答题弹窗；
-- 首页 `DashboardView` 只调一次 `GET /api/dashboard/summary/`；匿名时该接口 401，前端降级展示并单独取 `GET /api/subjects/` 显示学科数。
+- 首页 `DashboardView` 只调一次 `GET /api/dashboard/summary/`；匿名时该接口 401，前端降级展示并单独取 `GET /api/subjects/` 显示学科数；
+- 每日试卷页状态请求带 `brief=1` 轻量模式；题库管理页 `QuestionBankView` 改服务端分页与筛选（`utils/questionBank.js` 组装参数/归一化响应，关键词 300ms 防抖、请求序号防乱序、删空当前页回退上一页）。
 
 ## 导入与注册
 

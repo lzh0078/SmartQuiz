@@ -24,7 +24,7 @@ Django 5.2 + DRF   ·   Vue 3 + Vite + Element Plus   ·   SQLite   ·   KaTeX
 - 每题可「报错」，可在「我的反馈」查看处理进度
 
 **管理侧**
-- 题库：增删改查、按学科/题型/难度/审核状态筛选、知识点挂接
+- 题库：增删改查、**服务端分页**（`page`/`page_size`；不带分页参数仍返回旧裸数组）与按关键词/学科/知识点/题型/难度/审核状态的服务端筛选、知识点挂接
 - **网页导入**：管理员上传 `.jsonl` / `.json` / `.csv`，先「校验预览」再「确认导入」；5 MB / 2000 行上限、学科必须与文件一致、按 `content_hash` 幂等、逐行失败原因可见、导入时给出**近似题提示**（只提示不拦截）；上传全程内存解析，不落临时文件
 - 审核流：`needs_review` → `approved`，只有审核通过**且**已发布的题才进入抽题池
 - **出卷规则**：管理员可按学科配置每日题量、题型与难度配比（含生效期、版本冲突检测、变更审计与只读预览）；有生效规则时优先于默认算法
@@ -124,6 +124,7 @@ backend/
     wrong_book_service.py  错题沉淀 / 掌握度 / 重练
     stats_service.py    学习统计聚合（趋势 / 薄弱知识点 / 重练进度）
     dashboard_service.py  首页汇总（单请求聚合四卡片）
+    slow_request.py     慢请求日志中间件（>500ms 写 WARNING 到 smartquiz.slow）
     feedback_service.py 报错反馈状态机与处理历史
     paper_report_service.py  提交后反馈报告
     import_service.py   CLI 与网页导入共用的校验/写库核心
@@ -133,7 +134,7 @@ backend/
     login_rate.py / register_rate.py   登录只审计 / 注册限速
     proxy_scheme.py     上游 TLS 终结时强制识别 HTTPS
     kp_rules.json       知识点自动挂接规则
-  apps/questions/migrations/     0001 ~ 0015
+  apps/questions/migrations/     0001 ~ 0016
 frontend/
   src/views/            Dashboard / DailyPaper / QuestionBank / WrongBook /
                         Practice / Stats / Feedback / PaperRules / ...
@@ -170,8 +171,8 @@ python backend/manage.py import_questions --file out.jsonl --dry-run
 ## 测试
 
 ```bash
-cd backend && .venv/bin/python manage.py test apps.questions   # 446 项
-cd frontend && node --test tests/*.test.mjs                    # 139 项
+cd backend && .venv/bin/python manage.py test apps.questions   # 462 项
+cd frontend && node --test tests/*.test.mjs                    # 144 项
 ```
 
 后端测试覆盖认证/权限/抽题/答题/导入/反馈/错题本/专项练习/学习统计/近似查重/出卷规则/首页汇总；

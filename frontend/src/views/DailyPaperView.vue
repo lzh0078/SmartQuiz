@@ -1027,10 +1027,10 @@ async function loadAll() {
   errorMessage.value = ''
   loginHint.value = false
   try {
-    // 并行加载历史列表 + 当前日期状态
+    // 并行加载历史列表 + 当前日期状态（6.9.62：brief 轻量状态，不做逐学科整卷预演）
     const [paperList, status] = await Promise.all([
       getPapers(),
-      getPaperStatus(selectedDate.value),
+      getPaperStatus(selectedDate.value, { brief: true }),
     ])
     papers.value = Array.isArray(paperList) ? paperList : []
     statusInfo.value = status

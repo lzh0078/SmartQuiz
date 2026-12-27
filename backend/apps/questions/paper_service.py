@@ -129,8 +129,15 @@ def _local_date(value):
 
 
 def _paper_queryset(target_date, subject=None):
-    """指定日期的试卷集合；subject=None 保持旧语义（该日任意一份）。"""
-    queryset = DailyPaper.objects.filter(paper_date=target_date)
+    """指定日期的「日常卷」集合；subject=None 保持旧语义（该日任意一份）。
+
+    6.9.62：只认 source=daily。此前不过滤来源，专项练习卷（source=practice，
+    当日且可能带学科）或重练卷（source=retest，当日且 subject=NULL）会串入
+    生成状态与幂等判断，导致「今日已出卷」误报或抽到非日常卷。
+    """
+    queryset = DailyPaper.objects.filter(
+        paper_date=target_date, source=DailyPaper.SOURCE_DAILY
+    )
     if subject is None:
         return queryset
     return queryset.filter(subject=subject)
@@ -469,13 +476,45 @@ def get_generation_status_by_subject(target_date=None):
     cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
     results = []
     for subject in Subject.objects.all().order_by("id"):
-        paper = DailyPaper.objects.filter(
-            paper_date=target_date, subject=subject
-        ).first()
+        paper = _paper_queryset(target_date, subject).first()
         results.append(
             _subject_result(subject, target_date, cutoff_date, paper)
         )
     return results
+
+
+def get_generation_status_brief(target_date=None):
+    """6.9.62：状态接口轻量模式（每日试卷页使用），只读、不写库。
+
+    与 get_generation_status 的差异：
+      - 顶层字段完全一致（含 by_difficulty / can_generate / message）；
+      - subjects 仅返回「是否已出卷」清单（subject_id / subject_name /
+        has_paper / paper_id / can_generate），不做逐学科整卷预演；
+      - 仅当「目标日期就是今天且该学科尚无卷」时，才为该学科补跑只读预演
+        得到准确的 can_generate / reason（空态提示需要）；已有卷或历史/其他
+        日期一律不跑昂贵预演，can_generate 记 None。
+    """
+    target_date = _local_date(target_date)
+    data = generation_status_summary(target_date)
+    is_today = target_date == timezone.localdate()
+    cutoff_date = recent_cutoff_date(target_date, RECENT_DAYS)
+    subjects = []
+    for subject in Subject.objects.all().order_by("id"):
+        paper = _paper_queryset(target_date, subject).first()
+        entry = {
+            "subject_id": subject.pk,
+            "subject_name": subject.name,
+            "has_paper": paper is not None,
+            "paper_id": paper.pk if paper else None,
+            "can_generate": None,
+        }
+        if paper is None and is_today:
+            detail = _subject_result(subject, target_date, cutoff_date, None)
+            entry["can_generate"] = detail["can_generate"]
+            entry["reason"] = detail["reason"]
+        subjects.append(entry)
+    data["subjects"] = subjects
+    return data
 
 
 def get_generation_status(target_date=None):

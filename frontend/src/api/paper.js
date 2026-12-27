@@ -2,9 +2,14 @@ import request from './request'
 
 /**
  * 获取生成状态与题库可用量（支持 ?date=YYYY-MM-DD）
+ * 6.9.62：第二个参数 { brief: true } 走轻量模式（每日试卷页使用）：
+ * 顶层字段不变，subjects 仅含是否已出卷，不做逐学科整卷预演。
  */
-export function getPaperStatus(date) {
-  return request.get('/papers/status/', { params: date ? { date } : {} })
+export function getPaperStatus(date, { brief = false } = {}) {
+  const params = {}
+  if (date) params.date = date
+  if (brief) params.brief = 1
+  return request.get('/papers/status/', { params })
 }
 
 /**

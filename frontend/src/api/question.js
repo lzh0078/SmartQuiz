@@ -1,10 +1,13 @@
 import request from './request'
 
 /**
- * 获取题目列表（后端返回裸数组，无服务端分页/过滤）
+ * 获取题目列表
+ * 6.9.62：传 page / page_size 走服务端分页（返回 {count,page,page_size,total_pages,results}）；
+ * 不传分页参数时后端保持旧裸数组契约。可选筛选：subject / knowledge_point /
+ * question_type / difficulty / search / review_status。
  */
-export function getQuestions() {
-  return request.get('/questions/')
+export function getQuestions(params) {
+  return request.get('/questions/', params ? { params } : {})
 }
 
 /**
