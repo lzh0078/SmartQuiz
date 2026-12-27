@@ -146,6 +146,7 @@ scripts/
   verify/               Playwright 页面验收脚本
   ops/                  运维脚本（备份、出卷、告警）
 docs/                   公开文档（API / 架构 / 数据模型 / 导入流水线 / 测试）
+.github/workflows/       GitHub Actions CI：后端检查/迁移漂移/462 项单测 + 前端 144 项单测/构建
 ```
 
 ## 题目导入
@@ -177,6 +178,8 @@ cd frontend && node --test tests/*.test.mjs                    # 144 项
 
 后端测试覆盖认证/权限/抽题/答题/导入/反馈/错题本/专项练习/学习统计/近似查重/出卷规则/首页汇总；
 前端单测用 Node 内置 `node:test`，不引入额外依赖。详见 [`docs/testing.md`](docs/testing.md)。
+
+CI：GitHub Actions 在每次 push / PR / 手动触发时执行上面两组检查——后端 Python 3.13（`check`、`makemigrations --check --dry-run`、`manage.py test apps.questions --noinput`，462 项）与前端 Node 22（`npm ci`、`node --test tests/*.test.mjs` 144 项、`npm run build`），配置见 `.github/workflows/ci.yml`。
 
 ## 数学公式渲染
 
