@@ -7,9 +7,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import katex from 'katex'
 import { hasMathMark, normalizePseudoLatex, NORMALIZE_RULES } from '../src/utils/mathNormalize.js'
+import { loadLimSamples } from './limSamples.mjs'
 
 function render(src) {
   return katex.renderToString(normalizePseudoLatex(src), {
@@ -78,8 +78,8 @@ test('§1.3-7 两个连续下划线 __ 不处理，三个才处理', () => {
 })
 
 // ---- 真实题干：题号 208/188/189/190/192 ----
-const SAMPLES = new URL('../../_work/review/lim_samples.json', import.meta.url)
-const samples = JSON.parse(fs.readFileSync(SAMPLES, 'utf-8'))
+// 本地读 _work/review/lim_samples.json（生产导出）；公开仓库/CI 回退合成样本 fixtures/lim_samples.json
+const samples = loadLimSamples()
 const REAL_IDS = [208, 188, 189, 190, 192]
 
 for (const qid of REAL_IDS) {

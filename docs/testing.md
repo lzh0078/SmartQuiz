@@ -37,7 +37,7 @@ cd backend
 
 ## 前端
 
-全部用 Node 内置 `node:test`，零额外依赖。只有 `tests/*.test.mjs` 是测试（`lim_real_samples.mjs` 是样本数据）：
+全部用 Node 内置 `node:test`，零额外依赖。只有 `tests/*.test.mjs` 是测试（`lim_real_samples.mjs` 是样本诊断脚本，`limSamples.mjs` 是样本加载器，`fixtures/lim_samples.json` 是公开仓库回退样本）：
 
 ```bash
 cd frontend
@@ -60,6 +60,8 @@ node tests/questionCopy.test.mjs       #  4 项：题目一键复制文本
 node tests/mathTextLayout.test.mjs     #  3 项：公式排版/行高
 node tests/optionLineHeight.test.mjs   #  1 项：选项行高（防公式重叠）
 ```
+
+`blankLine.test.mjs` 的 lim 样本优先读本地 `_work/review/lim_samples.json`（生产导出，不入库）；公开仓库 / CI 没有 `_work` 时自动回退到 `tests/fixtures/lim_samples.json` 合成样本（同字段/题号结构），两条路径均为 144 项。
 
 覆盖的重点：
 

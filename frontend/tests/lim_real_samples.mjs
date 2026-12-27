@@ -3,13 +3,12 @@
  *  ① 归一化后是否还残留未转换的裸 lim
  *  ② 纯公式片段能否被 KaTeX 正常渲染（无异常）
  */
-import fs from 'node:fs'
 import katex from 'katex'
 import { hasMathMark, normalizePseudoLatex } from '../src/utils/mathNormalize.js'
+import { loadLimSamples } from './limSamples.mjs'
 
 const CJK = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF\u3000-\u303F\uFF01-\uFF60\uFFE0-\uFFE6]/
-const SAMPLES = new URL('../../_work/review/lim_samples.json', import.meta.url)
-const samples = JSON.parse(fs.readFileSync(SAMPLES, 'utf-8'))
+const samples = loadLimSamples()
 
 let residualBare = 0
 let renderOk = 0
@@ -46,7 +45,7 @@ for (const s of samples) {
   }
 }
 
-console.log('=== 真实片段回归（样本 %d 条）===' % samples.length)
+console.log('=== 真实片段回归（样本 ' + samples.length + ' 条）===')
 console.log('  未进入渲染（无数学标记）=', skipped)
 console.log('  归一化后仍残留裸 lim =', residualBare)
 console.log('  纯公式渲染成功 =', renderOk, ' 失败 =', renderFail)

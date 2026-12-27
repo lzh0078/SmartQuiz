@@ -1,0 +1,27 @@
+[
+  {
+    "id": 188,
+    "field": "explanation",
+    "text": "合成样本题 188 解析：由 lim(x→0) (2x)/(3x+1)=2/3，得常数项为 2/3。"
+  },
+  {
+    "id": 189,
+    "field": "content",
+    "text": "2. 设 lim(x→∞)f(x)=2, lim f(x)/g(x)=1, 则 lim g(x)=________。"
+  },
+  {
+    "id": 190,
+    "field": "content",
+    "text": "3. 设 f(x)=分段: x−1 (x≤0); x² (x>0), 则 lim(x→0⁻)f(x)=________。"
+  },
+  {
+    "id": 192,
+    "field": "content",
+    "text": "5. lim(n→∞) n·sin(3/n)=________。"
+  },
+  {
+    "id": 208,
+    "field": "content",
+    "text": "21. lim(x→0) x·arctan(1/x) =________。"
+  }
+]
