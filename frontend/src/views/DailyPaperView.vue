@@ -100,6 +100,9 @@
         </template>
       </el-alert>
 
+      <!-- 6.9.63 P3：首屏加载骨架屏（已有试卷后不再显示） -->
+      <ViewSkeleton v-if="loading && !currentPaper" :rows="8" />
+
       <!-- 试卷内容 -->
       <template v-if="currentPaper">
         <!-- 6.9.47 桌面端：整卷平铺，只显示题干与作答区，整份试卷提交一次 -->
@@ -520,11 +523,13 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Warning, DocumentCopy } from '@element-plus/icons-vue'
 import MathText from '../components/MathText.vue'
+import ViewSkeleton from '../components/ViewSkeleton.vue'
 import { cleanExplanation } from '../utils/textClean.js'
 import ReportDialog from '../components/ReportDialog.vue'
 import PaperReportDialog from '../components/PaperReportDialog.vue'
 import { formatQuestionText, copyTextToClipboard } from '../utils/questionCopy.js'
 import { isRetestRoute } from '../utils/wrongBook'
+import { MOBILE_MEDIA_QUERY } from '../utils/breakpoint.js'
 import {
   getPaperStatus,
   getTodayPaper,
@@ -606,7 +611,8 @@ const loadingAnswers = ref(false)
 const nowTs = ref(Date.now())         // 用于倒计时刷新
 
 // 6.9.29 P0-B 修复：窄屏把提交按钮交给弹窗 footer（滚动体之外），桌面仍留在内容流中。
-const NARROW_QUERY = '(max-width: 768px)'
+// 6.9.63 P2：断点常量统一来自 utils/breakpoint.js（移动端 <= 768px）
+const NARROW_QUERY = MOBILE_MEDIA_QUERY
 const isNarrow = ref(typeof window !== 'undefined' && window.matchMedia(NARROW_QUERY).matches)
 let narrowMedia = null
 function onNarrowChange(event) { isNarrow.value = event.matches }
@@ -1856,9 +1862,15 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
+  /* 6.9.63 P2：窄屏答题弹窗全屏（铺满视口，header/footer 固定、body 内部滚动） */
   .answer-dialog.el-dialog {
-    width: 92% !important;
-    max-width: 92%;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
   }
 
   .answer-dialog .el-dialog__body {

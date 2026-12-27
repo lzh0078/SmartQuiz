@@ -37,7 +37,7 @@ cron ──> sqlite3 .backup                 （每日 03:30）
 | 权限 | 题库写操作、导入、出卷规则、反馈处理仅管理员；普通登录用户只能读脱敏题面、答题、报错、用错题本/专项练习/统计 |
 | 用户隔离 | `visible_papers_for_user`（日常卷全员共享；重练/练习卷仅归属者与管理员可见）；提交/答案/报告对他人卷一律 404 |
 
-## 抽题与组卷（`paper_service.py`）
+## 抽题与组卷（`paper_service/` 包）
 
 1. 候选集 = `status='published'` **且** `review_status='approved'`（两个门禁都要过）；
 2. 按学科隔离：`subject` 为空是历史综合卷，不为空只取该学科；每个学科每天一份（`(paper_date, subject)` 部分唯一约束）；
@@ -54,7 +54,7 @@ cron ──> sqlite3 .backup                 （每日 03:30）
 - 重练卷 `DailyPaper.source='retest'`、`owner=当前用户`，当天同筛选未提交可复用；
 - 错题本接口只读聚合，`snapshot` 冻结最近一次答错时的题面/答案/解析。
 
-## 专项练习（`views.PracticePaperView` + `paper_service.create_practice_paper`）
+## 专项练习（`views.PracticePaperView` + `paper_service.practice.create_practice_paper`）
 
 - 两种组卷：条件抽题（学科/知识点/题型/难度/关键词，随机取 `min(limit, 候选数)`）或自选题目（1-50 道，按传入顺序）；
 - 生成 `DailyPaper.source='practice'`、`owner=当前用户`，`answer_unlock_at` = 生成时刻（答案即时可见），不占每日卷规则与 30 天去重；
@@ -76,6 +76,14 @@ cron ──> sqlite3 .backup                 （每日 03:30）
 - `slow_request.SlowRequestLogMiddleware` 位于 `MIDDLEWARE` 最外层：耗时 ≥ 阈值的请求记 WARNING 到 `smartquiz.slow`（方法/路径/状态码/耗时/用户 ID），跳过 `/static/`、`/assets/`，记录异常不影响响应；
 - 索引：迁移 0016 新增 `Question(subject, review_status, difficulty)` 与 `AnswerRecord(user, paper)` 两个复合索引。
 
+## 模块拆分与前端按需加载（6.9.63）
+
+- 后端两个大文件拆为包，对外导入路径与 patch 目标保持兼容：`apps/questions/views.py` → `views/` 包（`common` / `subjects` / `questions` / `papers` / `reports` / `rules` / `imports` / `wrong_book` / `practice` / `stats`，`__init__.py` 重导出 54 个名称，并保留 `from django.utils import timezone` 使既有 `patch("apps.questions.views.timezone.now")` 生效）；`apps/questions/paper_service.py` → `paper_service/` 包（`core` / `selection` / `status` / `generation` / `retest` / `practice`，`__init__.py` 重导出 34 个名称；`status` 通过 `selection._subject_result` 调用，测试 patch 目标为 `apps.questions.paper_service.selection._subject_result`）。
+- 前端构建按需拆分：`MathText.vue` 仅在文本含数学标记时动态 `import('katex')` + `import('katex/dist/katex.min.css')`（单例 Promise，加载中/失败按纯文本降级）；`main.js` 逐个注册 46 个 Element Plus 组件与 17 个图标并只引入对应组件 CSS，中文 locale 由 `App.vue` 的 `<el-config-provider>` 提供；主 JS 由约 1.24 MB 降至 717 KB（gzip 238 KB），KaTeX 成为 259 KB 独立按需 chunk，路由页面各自懒加载。
+- 移动端：全站断点统一 `≤768px`（`utils/breakpoint.js` + CSS `@media (max-width: 768px)`）；`styles/mobile.css` 使该断点下所有 `.el-dialog` 全屏（100vw×100dvh、body 内部滚动、header/footer 固定）；首页/每日试卷/题库/错题本首次加载展示 `ViewSkeleton`（`el-skeleton animated`）。
+
+---
+
 ## 近似题查重（`duplication_service.py`）
 
 - 纯 Python：文本归一化 → 指纹骨架 → 3-gram 倒排索引 → Jaccard 相似度，默认阈值 0.9；
@@ -92,6 +100,7 @@ Vue 3 + Vite + Element Plus + Pinia。关键点：
 - 所有 KaTeX 渲染失败都静默降级为纯文本，绝不抛错；
 - 纯展示/格式化逻辑抽到 `src/utils/*.js`，用 Node 内置 `node:test` 直接单测（不引入 Vue 运行时）；
 - 桌面端每日卷整卷平铺、整卷一次提交；移动端卡片 + 答题弹窗；
+- 移动端 `≤768px` 断点统一、弹窗全屏（`styles/mobile.css`）、四个主页面骨架屏（`ViewSkeleton.vue`）；Element Plus 按需注册（46 组件 + 17 图标 + 组件 CSS）；KaTeX 懒加载为独立 chunk；
 - 首页 `DashboardView` 只调一次 `GET /api/dashboard/summary/`；匿名时该接口 401，前端降级展示并单独取 `GET /api/subjects/` 显示学科数；
 - 每日试卷页状态请求带 `brief=1` 轻量模式；题库管理页 `QuestionBankView` 改服务端分页与筛选（`utils/questionBank.js` 组装参数/归一化响应，关键词 300ms 防抖、请求序号防乱序、删空当前页回退上一页）。
 

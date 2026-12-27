@@ -114,9 +114,9 @@ backend/
                         ImportBatch / DailyPaper / PaperQuestion / AnswerRecord
                         QuestionReport / QuestionReportLog
                         DailyPaperRule / DailyPaperRuleLog / WrongQuestion
-    views.py            题库、试卷、答题、报错、错题本、专项练习、统计、规则 API
+    views/              题库、试卷、答题、报错、错题本、专项练习、统计、规则 API（包；common/subjects/questions/papers/reports/rules/imports/wrong_book/practice/stats + __init__ 重导出）
     auth_views.py       登录 / 退出 / 注册 / CSRF / 当前用户
-    paper_service.py    每日卷生成（按学科、幂等、规则优先、30 天去重）
+    paper_service/      每日卷生成（包；core/selection/status/generation/retest/practice + __init__ 重导出；按学科、幂等、规则优先、30 天去重）
     paper_selection.py  默认抽题（难度配比、fresh/reused）
     math_paper_selection.py / c_paper_selection.py   数学 19 题 / C 30 题标准卷分区抽题
     rule_selection.py / rule_service.py              自定义出卷规则（最大流抽题、版本、审计）
@@ -138,15 +138,16 @@ backend/
 frontend/
   src/views/            Dashboard / DailyPaper / QuestionBank / WrongBook /
                         Practice / Stats / Feedback / PaperRules / ...
-  src/components/       MathText（KaTeX）、ReportDialog、PaperReportDialog
-  src/utils/            mathNormalize（伪 LaTeX 归一化）、textClean、dashboard 等纯函数
+  src/components/       MathText（KaTeX 懒加载）、ReportDialog、PaperReportDialog、ViewSkeleton（骨架屏）
+  src/utils/            mathNormalize（伪 LaTeX 归一化）、textClean、dashboard、breakpoint（统一断点 768）等纯函数
+  src/styles/           全局样式（mobile.css：≤768px 弹窗全屏）
   tests/                纯函数单测（node:test）
 scripts/
   extract/              PDF → PNG → OCR → JSONL → 导入
   verify/               Playwright 页面验收脚本
   ops/                  运维脚本（备份、出卷、告警）
 docs/                   公开文档（API / 架构 / 数据模型 / 导入流水线 / 测试）
-.github/workflows/       GitHub Actions CI：后端检查/迁移漂移/462 项单测 + 前端 144 项单测/构建
+.github/workflows/       GitHub Actions CI：后端检查/迁移漂移/468 项单测 + 前端 149 项单测/构建
 ```
 
 ## 题目导入
@@ -172,14 +173,14 @@ python backend/manage.py import_questions --file out.jsonl --dry-run
 ## 测试
 
 ```bash
-cd backend && .venv/bin/python manage.py test apps.questions   # 462 项
-cd frontend && node --test tests/*.test.mjs                    # 144 项
+cd backend && .venv/bin/python manage.py test apps.questions   # 468 项
+cd frontend && node --test tests/*.test.mjs                    # 149 项
 ```
 
 后端测试覆盖认证/权限/抽题/答题/导入/反馈/错题本/专项练习/学习统计/近似查重/出卷规则/首页汇总；
 前端单测用 Node 内置 `node:test`，不引入额外依赖。详见 [`docs/testing.md`](docs/testing.md)。
 
-CI：GitHub Actions 在每次 push / PR / 手动触发时执行上面两组检查——后端 Python 3.13（`check`、`makemigrations --check --dry-run`、`manage.py test apps.questions --noinput`，462 项）与前端 Node 22（`npm ci`、`node --test tests/*.test.mjs` 144 项、`npm run build`），配置见 `.github/workflows/ci.yml`。
+CI：GitHub Actions 在每次 push / PR / 手动触发时执行上面两组检查——后端 Python 3.13（`check`、`makemigrations --check --dry-run`、`manage.py test apps.questions --noinput`，468 项）与前端 Node 22（`npm ci`、`node --test tests/*.test.mjs` 149 项、`npm run build`），配置见 `.github/workflows/ci.yml`。
 
 ## 数学公式渲染
 

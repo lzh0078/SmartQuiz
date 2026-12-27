@@ -383,6 +383,12 @@ onBeforeUnmount(stopTimer)
   flex-wrap: wrap;
 }
 @media (max-width: 768px) {
+  /* 6.9.63 P2：窄屏弹窗全屏（覆盖基础样式的 margin / max-height 与 3 列统计网格） */
+  .paper-report-dialog.el-dialog {
+    margin: 0 !important;
+    max-height: 100dvh !important;
+    border-radius: 0;
+  }
   .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

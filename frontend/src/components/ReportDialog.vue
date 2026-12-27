@@ -145,11 +145,7 @@ async function submit() {
   min-width: 0;
 }
 
-@media (max-width: 480px) {
-  .report-dialog.el-dialog {
-    margin: 4vh auto 0 !important;
-  }
-
+@media (max-width: 768px) {
   .report-dialog .el-dialog__header {
     padding-right: 44px;
   }

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { initCsrf } from '../api/auth'
 import { getSubjects } from '../api/subject'
+import { isMobileWidth } from '../utils/breakpoint.js'
 import {
   getQuestionReportDetail,
   getQuestionReportSummary,
@@ -49,8 +50,8 @@ const filters = reactive({
 })
 
 const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
-const isMobile = computed(() => viewportWidth.value < 768)
-const drawerSize = computed(() => (viewportWidth.value < 600 ? '96%' : '640px'))
+const isMobile = computed(() => isMobileWidth(viewportWidth.value))
+const drawerSize = computed(() => (isMobileWidth(viewportWidth.value) ? '96%' : '640px'))
 
 function onResize() {
   viewportWidth.value = window.innerWidth
@@ -879,7 +880,7 @@ onBeforeUnmount(() => {
   background: #fdf6ec;
   color: #8a6d3b;
 }
-@media (max-width: 600px) {
+@media (max-width: 768px) {
   .filter-row {
     grid-template-columns: 1fr;
   }

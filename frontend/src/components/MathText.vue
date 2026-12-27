@@ -14,10 +14,24 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import katex from 'katex'
-import 'katex/dist/katex.min.css'
+import { computed, ref, watch } from 'vue'
 import { hasMathMark, normalizePseudoLatex, splitDollarMath } from '../utils/mathNormalize'
+
+// 6.9.63 D2：KaTeX（JS / CSS / 字体）改为按需动态加载，不进入首屏主包与主样式。
+// 仅当文本含数学标记时触发；加载完成前按纯文本降级显示（不白屏、不阻塞交互）。
+let katexLoader = null
+function loadKatex() {
+  if (!katexLoader) {
+    katexLoader = Promise.all([
+      import('katex'),
+      import('katex/dist/katex.min.css'),
+    ]).then(([mod]) => mod.default || mod)
+  }
+  return katexLoader
+}
+
+const katex = ref(null)
+const katexFailed = ref(false)
 
 const props = defineProps({
   text: { type: [String, Number], default: '' },
@@ -39,6 +53,23 @@ const plainText = computed(() =>
   props.text === null || props.text === undefined ? '' : String(props.text),
 )
 
+// 出现数学标记时按需加载 KaTeX；加载完成后 segments 会自动重算为公式 HTML。
+watch(
+  plainText,
+  (source) => {
+    if (katex.value || katexFailed.value) return
+    if (!source || !hasMathMark(source)) return
+    loadKatex()
+      .then((instance) => {
+        katex.value = instance
+      })
+      .catch(() => {
+        katexFailed.value = true
+      })
+  },
+  { immediate: true },
+)
+
 // 纯公式：不含中日韩字符且带数学标记 → display 模式
 const isPureFormula = computed(() =>
   plainText.value.length > 0 && hasMathMark(plainText.value) && !CJK_RE.test(plainText.value),
@@ -50,12 +81,12 @@ const displayMode = computed(() => props.display || (isPureFormula.value && !pro
  * 由调用方退化为纯文本插值，保证绝不抛错、绝不白屏。
  */
 function renderMath(source, display) {
-  if (!source) return null
+  if (!source || !katex.value) return null
   // 6.9.18：只对将送入 KaTeX 的片段做归一化；纯文本分支（segments 为空）不会走到这里。
   // 已是合法 LaTeX 的片段不含归一化规则涉及的 Unicode 标记，原样通过。
   const normalized = normalizePseudoLatex(source)
   try {
-    return katex.renderToString(normalized, {
+    return katex.value.renderToString(normalized, {
       displayMode: display,
       throwOnError: true, // 非法公式抛错 → 走降级分支
       strict: false,

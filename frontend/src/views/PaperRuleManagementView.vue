@@ -871,7 +871,7 @@ onBeforeUnmount(() => {
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-@media (max-width: 600px) {
+@media (max-width: 768px) {
   .form-grid {
     grid-template-columns: 1fr;
   }

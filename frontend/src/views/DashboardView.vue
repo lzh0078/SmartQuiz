@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getDashboardSummary } from '../api/dashboard'
 import { getSubjects } from '../api/subject'
 import { buildDashboardCards } from '../utils/dashboard'
+import ViewSkeleton from '../components/ViewSkeleton.vue'
 
 // 6.9.61：首页四卡片改为单次 GET /api/dashboard/summary/ 聚合。
 // 旧版进入/刷新时先拉全量题目列表（2695 题、约 0.86 MB）只为取 length，
@@ -86,7 +87,8 @@ async function refreshAll() {
       </el-button>
     </div>
 
-    <el-row :gutter="20">
+    <ViewSkeleton v-if="state === 'loading' && !summary" :rows="4" />
+    <el-row v-else :gutter="20">
       <el-col :xs="24" :sm="12" :lg="6">
         <el-card shadow="hover">
           <div class="stat-label">题目总数</div>

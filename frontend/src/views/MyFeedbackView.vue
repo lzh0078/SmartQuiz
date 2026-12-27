@@ -508,7 +508,7 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 768px) {
   .filter-item {
     width: 100%;
   }

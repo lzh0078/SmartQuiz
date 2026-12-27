@@ -110,7 +110,10 @@
       </el-form>
 
       <!-- 列表 -->
+      <!-- 6.9.63 P3：首屏加载骨架屏（无数据时替代空表格闪烁） -->
+      <ViewSkeleton v-if="loading && !questions.length" :rows="6" />
       <el-table
+        v-else
         :data="questions"
         v-loading="loading"
         border
@@ -350,6 +353,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Warning } from '@element-plus/icons-vue'
 import MathText from '../components/MathText.vue'
+import ViewSkeleton from '../components/ViewSkeleton.vue'
 import ReportDialog from '../components/ReportDialog.vue'
 import { cleanExplanation, formatTime, shortHash } from '../utils/textClean.js'
 import {
@@ -835,6 +839,13 @@ onUnmounted(() => {
   max-height: 68vh;
   overflow-y: auto;
   padding-right: 6px;
+}
+
+@media (max-width: 768px) {
+  /* 6.9.63 P2：弹窗全屏时高度由 flex 分配，不再限制 68vh */
+  .detail-dialog :deep(.el-dialog__body) {
+    max-height: none;
+  }
 }
 .stem-with-report .report-btn {
   flex-shrink: 0;

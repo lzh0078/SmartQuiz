@@ -22,7 +22,11 @@
       class="error-alert"
     />
 
+    <!-- 6.9.63 P3：首屏加载骨架屏 -->
+    <ViewSkeleton v-if="loading && !groups.length" :rows="4" />
+
     <el-table
+      v-show="!(loading && !groups.length)"
       v-loading="loading"
       :data="groups"
       row-key="knowledge_point_id"
@@ -64,7 +68,7 @@
     </el-table>
 
     <!-- 移动端卡片列表：复用 summary 的 groups，窄屏下替代过宽表格（参考 DailyPaperView 双分支） -->
-    <div class="mobile-wrong-list">
+    <div v-show="!(loading && !groups.length)" class="mobile-wrong-list">
       <div
         v-for="row in groups"
         :key="row.knowledge_point_id === null ? 'unclassified' : row.knowledge_point_id"
@@ -174,6 +178,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { DocumentCopy } from '@element-plus/icons-vue'
 import MathText from '../components/MathText.vue'
+import ViewSkeleton from '../components/ViewSkeleton.vue'
 import { getWrongBookSummary, getWrongBookItems, generateRetestPaper } from '../api/wrongBook'
 import { extractApiErrorMessage } from '../utils/apiError'
 import { formatQuestionText, copyTextToClipboard } from '../utils/questionCopy'

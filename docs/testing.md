@@ -7,7 +7,7 @@ cd backend
 .venv/bin/python manage.py test apps.questions
 ```
 
-462 项（约 5 分钟，完整跑在临时测试库上），按测试文件覆盖：
+468 项（约 8 分钟，完整跑在临时测试库上），按测试文件覆盖：
 
 - 认证与 CSRF（登录、登出、错误口令、Referer 兜底、上游 TLS 场景）
 - 权限边界（匿名读试卷、普通用户改题、管理员接口 403/401）
@@ -23,6 +23,7 @@ cd backend
 - 状态接口轻量模式（`/api/papers/status/?brief=1`：顶层与完整模式同口径、已有卷/非今日不预演、今日无卷学科补预演、练习卷/重练卷不串入）
 - 题库服务端分页与筛选（分页结构、旧裸数组兼容、各筛选参数、非法参数 400、非管理员脱敏）
 - 慢请求日志中间件（超阈值 WARNING 含方法/路径/状态码/耗时/用户 ID、低于阈值不写、静态资源跳过）与迁移 0016 复合索引存在性
+- 模块拆分契约（`views/` 与 `paper_service/` 包结构、重导出名称、路由反向、关键 patch 目标）
 - 导入（幂等去重、分批事务、质量闸门；网页导入的大小/行数/学科一致/权限）
 - 近似题查重（指纹骨架、阈值边界、完全重复/高度相似/答案不一致、只读不拦截）
 - 报错反馈（重复提交、状态机流转、管理员回复/内部备注/处理历史）
@@ -41,7 +42,7 @@ cd backend
 
 ```bash
 cd frontend
-node --test tests/*.test.mjs     # 144 项
+node --test tests/*.test.mjs     # 149 项
 # 或逐个：
 node tests/mathNormalize.test.mjs      # 25 项：伪 LaTeX 归一化
 node tests/feedbackRule.test.mjs       # 18 项：反馈状态机/文案
@@ -55,13 +56,14 @@ node tests/textClean.test.mjs          #  7 项：解析清洗、时间格式、
 node tests/dailyPaperDesktop.test.mjs  #  6 项：桌面整卷平铺
 node tests/dashboard.test.mjs          #  6 项：首页四卡片与四态文案
 node tests/questionBank.test.mjs       #  5 项：题库分页参数/响应归一/删空回退
+node tests/frontendPerf.test.mjs       #  5 项：KaTeX 懒加载/Element Plus 按需/断点统一/弹窗全屏/骨架屏
 node tests/nearDuplicate.test.mjs      #  5 项：近似题提示展示
 node tests/questionCopy.test.mjs       #  4 项：题目一键复制文本
 node tests/mathTextLayout.test.mjs     #  3 项：公式排版/行高
 node tests/optionLineHeight.test.mjs   #  1 项：选项行高（防公式重叠）
 ```
 
-`blankLine.test.mjs` 的 lim 样本优先读本地 `_work/review/lim_samples.json`（生产导出，不入库）；公开仓库 / CI 没有 `_work` 时自动回退到 `tests/fixtures/lim_samples.json` 合成样本（同字段/题号结构），两条路径均为 144 项。
+`blankLine.test.mjs` 的 lim 样本优先读本地 `_work/review/lim_samples.json`（生产导出，不入库）；公开仓库 / CI 没有 `_work` 时自动回退到 `tests/fixtures/lim_samples.json` 合成样本（同字段/题号结构），两条路径均为 149 项。
 
 覆盖的重点：
 

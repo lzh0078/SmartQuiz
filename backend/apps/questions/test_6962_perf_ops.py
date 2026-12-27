@@ -90,7 +90,7 @@ class StatusBriefTests(_Base):
 
         real = paper_service._subject_result
         with patch(
-            "apps.questions.paper_service._subject_result", wraps=real
+            "apps.questions.paper_service.selection._subject_result", wraps=real
         ) as mocked:
             resp = self._status(self.user, self.today, brief=True)
         self.assertEqual(resp.status_code, 200, resp.data)
@@ -118,7 +118,7 @@ class StatusBriefTests(_Base):
     def test_brief_non_today_skips_all_previews(self):
         tomorrow = self.today + timedelta(days=1)
         with patch(
-            "apps.questions.paper_service._subject_result"
+            "apps.questions.paper_service.selection._subject_result"
         ) as mocked:
             resp = self._status(self.user, tomorrow, brief=True)
         self.assertEqual(resp.status_code, 200, resp.data)
@@ -136,7 +136,7 @@ class StatusBriefTests(_Base):
             source=DailyPaper.SOURCE_DAILY,
         )
         with patch(
-            "apps.questions.paper_service._subject_result"
+            "apps.questions.paper_service.selection._subject_result"
         ) as mocked:
             resp = self._status(self.user, yesterday, brief=True)
         self.assertEqual(resp.status_code, 200, resp.data)

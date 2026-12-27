@@ -663,7 +663,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 768px) {
   .stats-grid {
     grid-template-columns: minmax(0, 1fr);
   }
