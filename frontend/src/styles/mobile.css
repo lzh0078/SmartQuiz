@@ -1,5 +1,8 @@
 /**
  * 6.9.63 P2/P3 移动端全局适配（断点统一为 <= 768px，桌面端样式不受影响）。
+ * 6.9.64 修复：选择器提升为 `.el-overlay > .el-overlay-dialog > .el-dialog`（权重 0,3,0），
+ *   否则会被组件内 `.xxx-dialog.el-dialog { margin: 4vh auto 0 !important }`（0,2,0）压过，
+ *   导致试卷反馈报告等弹窗仍向下偏移 4vh、底部按钮被挤出视口。
  *
  * P2 弹窗全屏：所有 el-dialog 在窄屏铺满视口，header/footer 固定在上下，
  *   仅 body 内部滚动（长解析/长表单不再被 92% 宽度和视口边距挤压）。
@@ -12,7 +15,7 @@
     overflow: hidden;
   }
 
-  .el-dialog {
+  .el-overlay > .el-overlay-dialog > .el-dialog {
     width: 100vw !important;
     max-width: 100vw !important;
     height: 100vh !important;
@@ -24,16 +27,21 @@
     flex-direction: column;
   }
 
-  .el-dialog > .el-dialog__header,
-  .el-dialog > .el-dialog__footer {
+  .el-overlay > .el-overlay-dialog > .el-dialog > .el-dialog__header,
+  .el-overlay > .el-overlay-dialog > .el-dialog > .el-dialog__footer {
     flex: 0 0 auto;
   }
 
-  .el-dialog > .el-dialog__body {
+  .el-overlay > .el-overlay-dialog > .el-dialog > .el-dialog__body {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
+  }
+
+  /* 真机底部安全区（Home Indicator / 手势条）不遮挡弹窗 footer 按钮 */
+  .el-overlay > .el-overlay-dialog > .el-dialog > .el-dialog__footer {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
 }

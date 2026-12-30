@@ -126,6 +126,39 @@
               </template>
             </el-table-column>
           </el-table>
+
+          <!-- 6.9.64：窄屏下表格 5 列最小宽度 488px 超出视口会被裁切，改用逐题卡片列表 -->
+          <div v-if="report.result?.items?.length" class="report-items-mobile">
+            <div
+              v-for="row in report.result.items"
+              :key="row.number"
+              class="report-item-card"
+            >
+              <div class="report-item-head">
+                <span class="report-item-no">第 {{ row.number }} 题</span>
+                <el-tag size="small" :type="row.tagType">{{ row.resultLabel }}</el-tag>
+              </div>
+              <div class="report-item-row">
+                <span class="report-item-label">知识点</span>
+                <span class="report-item-value">
+                  {{ row.knowledgePointNames.length ? row.knowledgePointNames.join('、') : '—' }}
+                </span>
+              </div>
+              <div class="report-item-row">
+                <span class="report-item-label">你的作答</span>
+                <span class="report-item-value">
+                  <MathText v-if="row.submitted" :text="formatAnswerText(row.user_answer)" inline />
+                  <span v-else class="muted">—</span>
+                </span>
+              </div>
+              <div class="report-item-row">
+                <span class="report-item-label">正确答案</span>
+                <span class="report-item-value">
+                  <MathText :text="formatAnswerText(row.answer)" inline />
+                </span>
+              </div>
+            </div>
+          </div>
         </template>
       </template>
     </div>
@@ -247,8 +280,23 @@ onBeforeUnmount(stopTimer)
   display: flex;
   flex-direction: column;
   max-height: 92vh;
-  margin: 4vh auto 0 !important;
   overflow: hidden;
+}
+/* 6.9.64：4vh 外边距只在桌面端生效（窄屏由全局 mobile.css 全屏铺满，不再被 4vh 顶出底部按钮） */
+@media (min-width: 769px) {
+  .paper-report-dialog.el-dialog {
+    margin: 4vh auto 0 !important;
+  }
+}
+@media (max-width: 768px) {
+  .paper-report-dialog.el-dialog {
+    margin: 0 !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+  }
+  .paper-report-dialog .el-dialog__footer {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
 }
 .paper-report-dialog .el-dialog__body {
   flex: 1 1 auto;
@@ -373,6 +421,9 @@ onBeforeUnmount(stopTimer)
 .report-table {
   width: 100%;
 }
+.report-items-mobile {
+  display: none;
+}
 .muted {
   color: #c0c4cc;
 }
@@ -383,17 +434,63 @@ onBeforeUnmount(stopTimer)
   flex-wrap: wrap;
 }
 @media (max-width: 768px) {
-  /* 6.9.63 P2：窄屏弹窗全屏（覆盖基础样式的 margin / max-height 与 3 列统计网格） */
-  .paper-report-dialog.el-dialog {
-    margin: 0 !important;
-    max-height: 100dvh !important;
-    border-radius: 0;
-  }
+  /* 6.9.64：逐题明细改卡片列表（替代 5 列最小宽 488px 的表格，避免横向裁切）；
+     统计网格 3 列，footer 按钮等宽铺满并可换行，兼容底部安全区 */
   .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .report-table {
+    display: none;
+  }
+  .report-items-mobile {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .report-item-card {
+    padding: 10px 12px;
+    background: #fff;
+    border: 1px solid #ebeef5;
+    border-radius: 8px;
+  }
+  .report-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .report-item-no {
+    font-size: 14px;
+    font-weight: 600;
+    color: #303133;
+  }
+  .report-item-row {
+    display: flex;
+    gap: 8px;
+    padding: 2px 0;
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .report-item-label {
+    flex: 0 0 60px;
+    color: #909399;
+  }
+  .report-item-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: #606266;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
   .report-footer {
-    justify-content: flex-start;
+    justify-content: stretch;
+  }
+  .report-footer :deep(.el-button) {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+    margin-left: 0 !important;
   }
 }
 </style>

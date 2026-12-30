@@ -105,9 +105,12 @@ test('P2 弹窗全屏：窄屏下 el-dialog 铺满视口，header/footer 固定�
   const mobile = read('src/styles/mobile.css')
   assert.match(mobile, /@media \(max-width: 768px\)/)
   assert.match(mobile, /\.el-overlay-dialog\s*\{\s*overflow:\s*hidden;/)
-  assert.match(mobile, /\.el-dialog\s*\{[\s\S]*?width:\s*100vw !important;[\s\S]*?height:\s*100dvh !important;[\s\S]*?margin:\s*0 !important;[\s\S]*?display:\s*flex !important;/)
-  assert.match(mobile, /\.el-dialog > \.el-dialog__body\s*\{[\s\S]*?flex:\s*1 1 auto;[\s\S]*?overflow-y:\s*auto;/)
-  assert.match(mobile, /\.el-dialog > \.el-dialog__header,[\s\S]*?flex:\s*0 0 auto;/)
+  // 6.9.64：权重须高于组件内 `.xxx-dialog.el-dialog`（0,2,0），否则 margin: 4vh 会压过全局全屏规则
+  assert.match(mobile, /\.el-overlay > \.el-overlay-dialog > \.el-dialog\s*\{[\s\S]*?width:\s*100vw !important;[\s\S]*?height:\s*100dvh !important;[\s\S]*?margin:\s*0 !important;[\s\S]*?display:\s*flex !important;/)
+  assert.match(mobile, /\.el-overlay > \.el-overlay-dialog > \.el-dialog > \.el-dialog__body\s*\{[\s\S]*?flex:\s*1 1 auto;[\s\S]*?overflow-y:\s*auto;/)
+  assert.match(mobile, /\.el-dialog > \.el-dialog__header,\s*\.el-overlay > \.el-overlay-dialog > \.el-dialog > \.el-dialog__footer\s*\{[\s\S]*?flex:\s*0 0 auto;/)
+  // 真机底部安全区
+  assert.match(mobile, /env\(safe-area-inset-bottom/)
   assert.ok(
     read('src/main.js').includes("import './styles/mobile.css'"),
     'main.js 需引入 styles/mobile.css',
@@ -118,7 +121,13 @@ test('P2 弹窗全屏：窄屏下 el-dialog 铺满视口，header/footer 固定�
   const qb = read('src/views/QuestionBankView.vue')
   assert.match(qb, /\.detail-dialog :deep\(\.el-dialog__body\)\s*\{\s*max-height:\s*none;/)
   const paperReport = read('src/components/PaperReportDialog.vue')
-  assert.match(paperReport, /\.paper-report-dialog\.el-dialog\s*\{\s*margin:\s*0 !important;/)
+  // 4vh 上下边距仅限桌面端，窄屏固定 margin: 0（非 scoped，确保作用到 teleport 的 .el-dialog 根元素）
+  assert.match(paperReport, /@media \(min-width: 769px\)\s*\{\s*\.paper-report-dialog\.el-dialog\s*\{\s*margin:\s*4vh auto 0 !important;/)
+  assert.match(paperReport, /@media \(max-width: 768px\)\s*\{\s*\.paper-report-dialog\.el-dialog\s*\{\s*margin:\s*0 !important;/)
+  // 窄屏逐题明细改卡片列表，表格隐藏，不再出现 5 列最小宽 488px 的横向裁切
+  assert.match(paperReport, /class="report-items-mobile"/)
+  assert.match(paperReport, /\.report-table\s*\{\s*display:\s*none;/)
+  assert.match(paperReport, /\.report-item-row\s*\{[\s\S]*?overflow-wrap:\s*anywhere;/)
   const report = read('src/components/ReportDialog.vue')
   assert.doesNotMatch(report, /margin:\s*4vh auto 0 !important/)
 })
