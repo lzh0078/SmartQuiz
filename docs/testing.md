@@ -42,9 +42,9 @@ cd backend
 
 ```bash
 cd frontend
-node --test tests/*.test.mjs     # 149 项
+node --test tests/*.test.mjs     # 152 项
 # 或逐个：
-node tests/mathNormalize.test.mjs      # 25 项：伪 LaTeX 归一化
+node tests/mathNormalize.test.mjs      # 27 项：伪 LaTeX 归一化与环境块切分
 node tests/feedbackRule.test.mjs       # 18 项：反馈状态机/文案
 node tests/blankLine.test.mjs          # 13 项：题干空行/换行展示
 node tests/importRegistration.test.mjs # 12 项：导入与注册的纯函数
@@ -59,11 +59,11 @@ node tests/questionBank.test.mjs       #  5 项：题库分页参数/响应归�
 node tests/frontendPerf.test.mjs       #  5 项：KaTeX 懒加载/Element Plus 按需/断点统一/弹窗全屏/骨架屏
 node tests/nearDuplicate.test.mjs      #  5 项：近似题提示展示
 node tests/questionCopy.test.mjs       #  4 项：题目一键复制文本
-node tests/mathTextLayout.test.mjs     #  3 项：公式排版/行高
+node tests/mathTextLayout.test.mjs     #  4 项：公式排版/行高与环境块切分
 node tests/optionLineHeight.test.mjs   #  1 项：选项行高（防公式重叠）
 ```
 
-`blankLine.test.mjs` 的 lim 样本优先读本地 `_work/review/lim_samples.json`（生产导出，不入库）；公开仓库 / CI 没有 `_work` 时自动回退到 `tests/fixtures/lim_samples.json` 合成样本（同字段/题号结构），两条路径均为 149 项。
+`blankLine.test.mjs` 的 lim 样本优先读本地 `_work/review/lim_samples.json`（生产导出，不入库）；公开仓库 / CI 没有 `_work` 时自动回退到 `tests/fixtures/lim_samples.json` 合成样本（同字段/题号结构），两条路径均为 152 项。
 
 覆盖的重点：
 

@@ -48,3 +48,12 @@ test('题目/选项/答案/解析全链路走 MathText（每日卷、练习页�
   assert.match(reportDialog, /<MathText v-if="row\.submitted" :text="formatAnswerText\(row\.user_answer\)" inline \/>/)
   assert.match(reportDialog, /<MathText :text="formatAnswerText\(row\.answer\)" inline \/>/)
 })
+
+
+test('MathText 混排切段保护 \\begin{...}...\\end{...} 环境块（6.9.65 题 2330）', () => {
+  assert.match(mathText, /import \{[^}]*splitEnvBlocks[^}]*\} from '\.\.\/utils\/mathNormalize'/)
+  assert.match(mathText, /const tokens = splitEnvBlocks\(source\)/)
+  assert.match(mathText, /if \(piece\.type === 'env'\) \{[\s\S]*?renderMath\(piece\.value, false\)/)
+  // 环境块前紧跟的非 CJK 片段并入同一公式
+  assert.match(mathText, /prev\.type === 'text' && !CJK_RE\.test\(prev\.value\)/)
+})

@@ -94,8 +94,8 @@ cron ──> sqlite3 .backup                 （每日 03:30）
 
 Vue 3 + Vite + Element Plus + Pinia。关键点：
 
-- `MathText.vue`：三段式渲染（纯公式 → display；中英混排 → 按 CJK 边界切段；无数学标记 → 原样插值）；支持 `$...$` 行内定界符；保留 `\n` 换行与行首空白（多行 C 代码题干不被折叠）；KaTeX 段重置 `white-space: normal`；
-- `utils/mathNormalize.js`：规则化把「伪 LaTeX」归一化后再交给 KaTeX；
+- `MathText.vue`：三段式渲染（纯公式 → display；中英混排 → 先由 `splitEnvBlocks` 切出 `\begin{...}...\end{...}` 环境块整段渲染（6.9.65），其余按 CJK 边界切段；无数学标记 → 原样插值）；支持 `$...$` 行内定界符；保留 `\n` 换行与行首空白（多行 C 代码题干不被折叠）；KaTeX 段重置 `white-space: normal`；
+- `utils/mathNormalize.js`：规则化把「伪 LaTeX」归一化后再交给 KaTeX；`splitEnvBlocks` 切出 LaTeX 环境块供 `MathText` 整体渲染（6.9.65）；
 - `utils/textClean.js`：清理解析里的录入备注、格式化时间、截断 hash；
 - 所有 KaTeX 渲染失败都静默降级为纯文本，绝不抛错；
 - 纯展示/格式化逻辑抽到 `src/utils/*.js`，用 Node 内置 `node:test` 直接单测（不引入 Vue 运行时）；

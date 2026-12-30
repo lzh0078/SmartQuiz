@@ -15,7 +15,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { hasMathMark, normalizePseudoLatex, splitDollarMath } from '../utils/mathNormalize'
+import { hasMathMark, normalizePseudoLatex, splitDollarMath, splitEnvBlocks } from '../utils/mathNormalize'
 
 // 6.9.63 D2：KaTeX（JS / CSS / 字体）改为按需动态加载，不进入首屏主包与主样式。
 // 仅当文本含数学标记时触发；加载完成前按纯文本降级显示（不白屏、不阻塞交互）。
@@ -100,7 +100,17 @@ function renderMath(source, display) {
 /**
  * 6.9.18 起的切段逻辑：按中日韩字符边界切分，逐段判定是否含数学标记。
  * keepPlainText=true 时（$...$ 拆分后的普通文本片段）即使没有数学标记也原样输出文本段。
+ * 6.9.65：\begin{...}...\end{...} 环境块整体渲染（块内可含中文，如 cases 的「其他」），
+ * 不再被 CJK 边界拆成两半；环境块前紧跟的非 CJK 片段（如 f(x)=）并入同一公式。
  */
+function renderTextPiece(piece) {
+  if (CJK_RE.test(piece) || !hasMathMark(piece)) {
+    return { type: 'text', value: piece }
+  }
+  const html = renderMath(piece, false)
+  return { type: html ? 'html' : 'text', value: html || piece }
+}
+
 function buildMathSegments(source, keepPlainText) {
   if (!source) return []
   if (!hasMathMark(source)) {
@@ -111,14 +121,29 @@ function buildMathSegments(source, keepPlainText) {
     const html = renderMath(source, !props.inline)
     return [{ type: html ? 'html' : 'text', value: html || source }]
   }
-  // 第二档：中英混排，按中日韩字符边界切段
-  const pieces = source.split(CJK_RUN_RE).filter((piece) => piece.length > 0)
-  return pieces.map((piece) => {
-    if (CJK_RE.test(piece) || !hasMathMark(piece)) {
-      return { type: 'text', value: piece }
+  // 第二档：中英混排，先保护环境块，其余按中日韩字符边界切段
+  const tokens = splitEnvBlocks(source)
+  const rawPieces = []
+  for (const token of tokens) {
+    if (token.type === 'env') {
+      const prev = rawPieces[rawPieces.length - 1]
+      if (prev && prev.type === 'text' && !CJK_RE.test(prev.value)) {
+        rawPieces[rawPieces.length - 1] = { type: 'env', value: prev.value + token.value }
+      } else {
+        rawPieces.push({ type: 'env', value: token.value })
+      }
+      continue
     }
-    const html = renderMath(piece, false)
-    return { type: html ? 'html' : 'text', value: html || piece }
+    for (const piece of token.value.split(CJK_RUN_RE)) {
+      if (piece.length > 0) rawPieces.push({ type: 'text', value: piece })
+    }
+  }
+  return rawPieces.map((piece) => {
+    if (piece.type === 'env') {
+      const html = renderMath(piece.value, false)
+      return { type: html ? 'html' : 'text', value: html || piece.value }
+    }
+    return renderTextPiece(piece.value)
   })
 }
 

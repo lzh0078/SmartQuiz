@@ -12,6 +12,7 @@ import {
   normalizePseudoLatex,
   hasMathMark,
   splitDollarMath,
+  splitEnvBlocks,
   NORMALIZE_RULES,
 } from '../src/utils/mathNormalize.js'
 
@@ -230,4 +231,34 @@ test('真实反馈题 2635/2691 的 $...$ 片段经归一化后全部可渲染',
     assert.equal(html.includes('katex-error'), false)
     assert.match(html, /class="katex"/)
   }
+})
+
+
+test('splitEnvBlocks：环境块整体切出，块内中文不拆段（6.9.65 题 2330/2326）', () => {
+  const q2330 = '设随机变量 X 的概率密度为 f(x)=\\begin{cases}\\frac{1}{2\\sqrt{x}},&1<x<4\\\\0,&其他\\end{cases}，求：(1) P(X>2)；(2) X 的数学期望 E(X)。'
+  const t1 = splitEnvBlocks(q2330)
+  assert.deepEqual(t1.map((t) => t.type), ['text', 'env', 'text'])
+  assert.ok(t1[1].value.startsWith('\\begin{cases}'))
+  assert.ok(t1[1].value.includes('其他'))
+  assert.ok(t1[1].value.endsWith('\\end{cases}'))
+  assert.ok(t1[0].value.endsWith('f(x)='))
+  assert.ok(t1[2].value.startsWith('，求'))
+  const html1 = render(t1[1].value)
+  assert.equal(html1.includes('katex-error'), false)
+  assert.match(html1, /class="katex"/)
+
+  const q2326 = '已知随机变量 X 的概率密度函数为 f(x)=\\begin{cases}kx^2,&0\\leq x<1\\\\2-x,&1\\leq x<2\\\\0,&其他\\end{cases}。(1) 求常数 k；'
+  const t2 = splitEnvBlocks(q2326)
+  assert.deepEqual(t2.map((t) => t.type), ['text', 'env', 'text'])
+  const html2 = render(t2[1].value)
+  assert.equal(html2.includes('katex-error'), false)
+})
+
+test('splitEnvBlocks：未闭合环境保持文本 / 多环境块分别切出', () => {
+  const open = 'f(x)=\\begin{cases}a,&x>0'
+  assert.deepEqual(splitEnvBlocks(open), [{ type: 'text', value: open }])
+  const two = '\\begin{cases}1,&a\\\\0,&b\\end{cases} 与 \\begin{matrix}1&2\\end{matrix}'
+  const t = splitEnvBlocks(two)
+  assert.deepEqual(t.map((x) => x.type), ['env', 'text', 'env'])
+  assert.equal(t[2].value, '\\begin{matrix}1&2\\end{matrix}')
 })

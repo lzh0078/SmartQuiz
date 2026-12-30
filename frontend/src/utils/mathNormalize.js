@@ -191,4 +191,28 @@ export function hasMathMark(s) {
   return MATH_MARK_RE.test(text) || hasDollarMath(text)
 }
 
+/**
+ * 6.9.65：切出 LaTeX 环境块（\begin{env}...\end{env}）。
+ * cases 等环境内可能含中文（如「其他」），MathText 按 CJK 边界切段时若把环境块拆开，
+ * \begin{...} 与 \end{...} 分离会导致 KaTeX 解析失败。本函数把环境块整体切出，
+ * 其余文本保持原样。未闭合的 \begin 按普通文本保留。
+ * 返回 [{ type: 'text' | 'env', value }]；没有任何环境块时返回单个 text token。
+ */
+export function splitEnvBlocks(src) {
+  const text = src === null || src === undefined ? '' : String(src)
+  const re = /\\begin\{([A-Za-z*]+)\}[\s\S]*?\\end\{\1\}/g
+  const tokens = []
+  let last = 0
+  let m = re.exec(text)
+  while (m) {
+    if (m.index > last) tokens.push({ type: 'text', value: text.slice(last, m.index) })
+    tokens.push({ type: 'env', value: m[0] })
+    last = m.index + m[0].length
+    m = re.exec(text)
+  }
+  if (last < text.length) tokens.push({ type: 'text', value: text.slice(last) })
+  if (tokens.length === 0) return [{ type: 'text', value: text }]
+  return tokens
+}
+
 export { NORMALIZE_RULES }
