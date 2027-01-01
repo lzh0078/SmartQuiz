@@ -37,6 +37,47 @@ test('首页今日试卷卡片：可聚焦、键盘 Enter/Space 进入、带 ari
   assert.match(src, /@keydown\.enter\.prevent="\$router\.push\('\/daily-paper'\)"/)
   assert.match(src, /@keydown\.space\.prevent="\$router\.push\('\/daily-paper'\)"/)
   assert.match(src, /\.clickable-card:focus-visible\s*\{[\s\S]*?outline:\s*2px solid #409eff;/)
+  // 6.9.68 首页艺术化改版：Hero 语义化 + 星轨装饰不进无障碍树 + 动效可降级 + 窄屏单列
+  assert.match(src, /<section class="hero-panel" aria-labelledby="hero-title">/)
+  assert.match(src, /<h2 id="hero-title" class="hero-title">/)
+  assert.match(src, /\{\{ heroDate \}\}/, 'Hero 眉题日期应由 now 派生，不硬编码')
+  assert.match(src, /class="[^"]*hero-cta[^"]*"[\s\S]*?去每日试卷/, 'Hero 主 CTA 应为「去每日试卷」')
+  assert.match(
+    src,
+    /class="[^"]*hero-refresh[^"]*"\s+:loading="state === 'loading'"\s+@click="refreshAll"[\s\S]*?刷新/,
+    'Hero 刷新按钮沿用 el-button，可访问名保持「刷新」',
+  )
+  assert.match(src, /<svg class="hero-orbit"[\s\S]*?aria-hidden="true"[\s\S]*?focusable="false"/)
+  assert.match(src, /\.hero-orbit\s*\{[\s\S]*?pointer-events:\s*none;/)
+  assert.match(
+    src,
+    /\.dashboard-page\s*\{[\s\S]*?container-type:\s*inline-size;/,
+    '首页需提供容器查询上下文，避免新增 @media 宽度断点',
+  )
+  assert.match(
+    src,
+    /\.stat-grid\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);\s*gap:\s*18px;/,
+    '四卡网格基础 2×2',
+  )
+  assert.match(
+    src,
+    /@container \(min-width: 1000px\)\s*\{\s*\.stat-grid\s*\{\s*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\);/,
+    '内容宽 ≥1000px 时放 4 列',
+  )
+  assert.ok(
+    src.indexOf('@container (min-width: 1000px)') < src.indexOf('@media (max-width: 768px)'),
+    '容器查询须写在移动端媒体查询之前，窄屏单列才能覆盖',
+  )
+  assert.match(
+    src,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.clickable-card:hover\s*\{\s*transform:\s*none;/,
+    '降低动效时关闭卡片位移',
+  )
+  assert.match(
+    src,
+    /@media \(max-width: 768px\)\s*\{[\s\S]*?\.hero-orbit\s*\{\s*display:\s*none;[\s\S]*?\.stat-grid\s*\{\s*grid-template-columns:\s*1fr;/,
+    '窄屏隐藏星轨装饰且四卡单列',
+  )
 })
 
 test('学习统计趋势图：圆点键盘可达并可使用 Enter/Space 选中', () => {
