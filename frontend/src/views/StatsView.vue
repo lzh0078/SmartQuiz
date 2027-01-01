@@ -67,8 +67,8 @@
             :height="chart.height"
             :viewBox="`0 0 ${chart.width} ${chart.height}`"
             class="trend-svg"
-            role="img"
-            aria-label="每日正确率趋势图"
+            role="group"
+            aria-label="每日正确率趋势图，可聚焦圆点并用回车查看当日详情"
           >
             <g>
               <template v-for="line in chart.gridLines" :key="line.value">
@@ -95,7 +95,14 @@
               v-for="point in chart.active"
               :key="point.date"
               class="trend-point"
+              role="button"
+              tabindex="0"
+              :aria-label="trendPointHint(point)"
+              :aria-pressed="selectedPoint && selectedPoint.date === point.date ? 'true' : 'false'"
               @click="selectedPoint = point"
+              @focus="selectedPoint = point"
+              @keydown.enter.prevent="selectedPoint = point"
+              @keydown.space.prevent="selectedPoint = point"
             >
               <circle
                 :cx="point.x"
@@ -126,8 +133,8 @@
             :image-size="60"
           />
         </div>
-        <div v-if="chart.hasData" class="trend-caption">
-          {{ selectedPoint ? trendPointHint(selectedPoint) : '点按或悬停圆点可查看当日作答详情' }}
+        <div v-if="chart.hasData" class="trend-caption" aria-live="polite">
+          {{ selectedPoint ? trendPointHint(selectedPoint) : '点按、悬停或键盘聚焦圆点可查看当日作答详情' }}
         </div>
       </section>
 
@@ -523,6 +530,17 @@ onBeforeUnmount(() => {
 }
 .trend-point {
   cursor: pointer;
+}
+.trend-point:focus {
+  outline: none;
+}
+.trend-point:focus-visible .trend-dot {
+  stroke: #409eff;
+  stroke-width: 3;
+}
+.trend-point:focus-visible .trend-hit {
+  stroke: rgba(64, 158, 255, 0.45);
+  stroke-width: 2;
 }
 .trend-caption {
   margin-top: 6px;

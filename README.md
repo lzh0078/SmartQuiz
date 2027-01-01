@@ -20,6 +20,7 @@ Django 5.2 + DRF   ·   Vue 3 + Vite + Element Plus   ·   SQLite   ·   KaTeX
 - **错题本 + 重练卷**：答错自动沉淀，连续答对 2 次自动记为「已掌握」；可按知识点查看并一键生成重练卷
 - **专项练习**：按学科 / 知识点 / 题型 / 难度 / 关键词随机组卷，或手动勾选题目组卷；逐题提交即时看对错与解析，结果计入错题本
 - **学习统计**：正确率趋势（7/14/30 天）、薄弱知识点、错题重练进度
+- 键盘可操作与读屏友好：跳到主要内容、首页「今日试卷」卡片与学习统计趋势圆点可 Tab 聚焦/回车进入、底部导航与更多抽屉带 `aria-current`/`aria-expanded`/`aria-haspopup`（6.9.67）
 - 数学公式 KaTeX 渲染，兼容题库里大量「伪 LaTeX」写法（`√(x+1)`、`∫_1^2`、`lim_(x→0)`、`x2` 等），并支持 `$...$` 行内公式；`\begin{...}...\end{...}` 环境块整段渲染（6.9.65）
 - 每题可「报错」，可在「我的反馈」查看处理进度
 
@@ -147,7 +148,7 @@ scripts/
   verify/               Playwright 页面验收脚本
   ops/                  运维脚本（备份、出卷、告警）
 docs/                   公开文档（API / 架构 / 数据模型 / 导入流水线 / 测试）
-.github/workflows/       GitHub Actions CI：后端检查/迁移漂移/468 项单测 + 前端 152 项单测/构建
+.github/workflows/       GitHub Actions CI：后端检查/迁移漂移/474 项单测 + 前端 165 项单测/构建
 ```
 
 ## 题目导入
@@ -173,14 +174,14 @@ python backend/manage.py import_questions --file out.jsonl --dry-run
 ## 测试
 
 ```bash
-cd backend && .venv/bin/python manage.py test apps.questions   # 468 项
-cd frontend && node --test tests/*.test.mjs                    # 152 项
+cd backend && .venv/bin/python manage.py test apps.questions   # 474 项
+cd frontend && node --test tests/*.test.mjs                    # 165 项
 ```
 
 后端测试覆盖认证/权限/抽题/答题/导入/反馈/错题本/专项练习/学习统计/近似查重/出卷规则/首页汇总；
 前端单测用 Node 内置 `node:test`，不引入额外依赖。详见 [`docs/testing.md`](docs/testing.md)。
 
-CI：GitHub Actions 在每次 push / PR / 手动触发时执行上面两组检查——后端 Python 3.13（`check`、`makemigrations --check --dry-run`、`manage.py test apps.questions --noinput`，468 项）与前端 Node 22（`npm ci`、`node --test tests/*.test.mjs` 152 项、`npm run build`），配置见 `.github/workflows/ci.yml`。
+CI：GitHub Actions 在每次 push / PR / 手动触发时执行上面两组检查——后端 Python 3.13（`check`、`makemigrations --check --dry-run`、`manage.py test apps.questions --noinput`，474 项）与前端 Node 22（`npm ci`、`node --test tests/*.test.mjs` 165 项、`npm run build`），配置见 `.github/workflows/ci.yml`。
 
 ## 数学公式渲染
 

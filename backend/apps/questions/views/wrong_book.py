@@ -1,5 +1,6 @@
 """错题本 + 重练视图（登录用户；只读优先，6.9.63 自 views.py 拆出）。"""
 
+from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -62,9 +63,13 @@ class WrongBookSummaryView(APIView):
         # 6.9.37：汇总数字必须按 WrongQuestion 唯一记录统计。
         # groups 内的 total/unmastered/mastered 仍是按知识点计数（一题多知识点会重复），
         # 供按知识点重练使用，不能拿来当用户级错题总数。
-        entries = WrongQuestion.objects.filter(user=request.user)
-        unmastered_total = entries.filter(mastered_at__isnull=True).count()
-        mastered_total = entries.filter(mastered_at__isnull=False).count()
+        # 6.9.67：未掌握/已掌握由两次 count() 合并为一次条件聚合。
+        totals = WrongQuestion.objects.filter(user=request.user).aggregate(
+            unmastered_total=Count("id", filter=Q(mastered_at__isnull=True)),
+            mastered_total=Count("id", filter=Q(mastered_at__isnull=False)),
+        )
+        unmastered_total = totals["unmastered_total"] or 0
+        mastered_total = totals["mastered_total"] or 0
         return Response(
             {
                 "code": "WRONG_SUMMARY_OK",

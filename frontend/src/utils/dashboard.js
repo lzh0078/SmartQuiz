@@ -80,8 +80,10 @@ export function buildDashboardCards(payload, now = Date.now(), state = DASHBOARD
   return {
     questionsText: `${safeNumber(counts.questions)} 道`,
     subjectsText: `${safeNumber(counts.subjects)} 个`,
-    mineText: answered ? `已答 ${answered} 题 · 正确率 ${rate}%` : '暂无作答',
-    mineSub: answered ? `其中 ${correct} 题正确` : '答完今日试卷后显示',
+    // 6.9.67：长文案拆成「主指标 + 副说明」，卡片大数字不再被迫折行
+    mineText: answered ? `已答 ${answered} 题` : '暂无作答',
+    mineSub: answered ? `正确率 ${rate}% · 其中 ${correct} 题正确` : '答完今日试卷后显示',
+    mineAccuracy: answered ? rate : null,
     today: formatTodayCard(payload && payload.today, now),
   }
 }

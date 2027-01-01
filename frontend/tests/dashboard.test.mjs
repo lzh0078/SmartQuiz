@@ -20,8 +20,9 @@ test('ok 状态四卡片文案与正确率四舍五入', () => {
   const cards = buildDashboardCards(okPayload, now, 'ok')
   assert.equal(cards.questionsText, '2695 道')
   assert.equal(cards.subjectsText, '2 个')
-  assert.equal(cards.mineText, '已答 12 题 · 正确率 75%')
-  assert.equal(cards.mineSub, '其中 9 题正确')
+  assert.equal(cards.mineText, '已答 12 题')
+  assert.equal(cards.mineSub, '正确率 75% · 其中 9 题正确')
+  assert.equal(cards.mineAccuracy, 75)
   assert.equal(cards.today.main, '已出卷 2 个学科')
   assert.equal(cards.today.sub, '锁定中 · 还剩 10 分 0 秒')
 })
@@ -35,6 +36,7 @@ test('我的作答为 0 时的空态文案', () => {
   const cards = buildDashboardCards(payload, Date.now(), 'ok')
   assert.equal(cards.mineText, '暂无作答')
   assert.equal(cards.mineSub, '答完今日试卷后显示')
+  assert.equal(cards.mineAccuracy, null)
   assert.equal(cards.today.main, '今日未出卷')
   assert.equal(cards.today.sub, '题库不足，暂不可生成')
 })
@@ -68,6 +70,17 @@ test('formatTodayCard 解锁后、无解锁时间、历史无学科卷', () => {
   )
   assert.equal(zeroUnlock.main, '已出卷 1 个学科')
   assert.equal(zeroUnlock.sub, '今日 19 题')
+})
+
+test('我的作答主副文案：答对 0 题时正确率仍为 0%', () => {
+  const cards = buildDashboardCards(
+    { counts: { questions: 2, subjects: 1 }, mine: { answered: 3, correct: 0 }, today: { has_paper: false } },
+    0,
+    'ok',
+  )
+  assert.equal(cards.mineText, '已答 3 题')
+  assert.equal(cards.mineSub, '正确率 0% · 其中 0 题正确')
+  assert.equal(cards.mineAccuracy, 0)
 })
 
 test('loading / error / anon 状态降级', () => {

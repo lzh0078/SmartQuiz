@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuth } from '../stores/auth'
@@ -12,6 +12,7 @@ const { loginAction, loading } = useAuth()
 
 const username = ref('')
 const password = ref('')
+const usernameInput = ref(null)
 const errorMsg = ref('')
 // 6.9.25：注册入口由后端 registration-info 决定，前端不硬编码开关
 const registration = ref(registrationUiState(null))
@@ -44,6 +45,8 @@ async function handleLogin() {
 }
 
 onMounted(async () => {
+  // 6.9.67：进入登录页自动聚焦用户名输入框，减少移动端/键盘操作成本
+  nextTick(() => usernameInput.value?.focus?.())
   try {
     registration.value = registrationUiState(await getRegistrationInfo())
   } catch (e) {
@@ -67,6 +70,7 @@ onMounted(async () => {
       <el-form label-position="top" @submit.prevent="handleLogin">
         <el-form-item label="用户名">
           <el-input
+            ref="usernameInput"
             v-model="username"
             autocomplete="username"
             placeholder="请输入用户名"
@@ -90,6 +94,7 @@ onMounted(async () => {
           type="error"
           show-icon
           :closable="false"
+          role="alert"
           class="login-error"
         />
 
@@ -116,17 +121,20 @@ onMounted(async () => {
 <style scoped>
 .login-page {
   min-height: 100vh;
+  box-sizing: border-box;
+  padding: 24px 16px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: linear-gradient(135deg, #263445 0%, #3a4a5f 100%);
 }
 .login-card {
-  width: 380px;
+  width: 100%;
+  max-width: 380px;
   padding: 32px;
   background: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 25%);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 28%);
 }
 .login-brand {
   display: flex;
@@ -151,7 +159,8 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   border-radius: 10px;
-  background: #409eff;
+  background: linear-gradient(135deg, #409eff 0%, #2b7de9 100%);
+  box-shadow: 0 6px 16px rgb(64 158 255 / 35%);
   color: #ffffff;
   font-size: 18px;
   font-weight: 700;
@@ -174,5 +183,14 @@ onMounted(async () => {
   margin-left: 8px;
   color: #409eff;
   text-decoration: none;
+}
+.register-link:hover,
+.register-link:focus-visible {
+  text-decoration: underline;
+}
+@media (max-width: 768px) {
+  .login-card {
+    padding: 24px 20px;
+  }
 }
 </style>

@@ -15,7 +15,7 @@ async function handleLogout() {
 
 <template>
   <header class="app-header">
-    <div class="header-brand">
+    <router-link to="/" class="header-brand" aria-label="SmartQuiz 智能刷题系统，返回首页">
       <div class="brand-logo">
         SQ
       </div>
@@ -24,7 +24,7 @@ async function handleLogout() {
         <span class="brand-name">SmartQuiz</span>
         <span class="brand-description">智能刷题系统</span>
       </div>
-    </div>
+    </router-link>
 
     <div class="header-right">
       <template v-if="user">
@@ -57,6 +57,13 @@ async function handleLogout() {
   display: flex;
   align-items: center;
   gap: 12px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+}
+.header-brand:focus-visible {
+  outline: 2px solid #79bbff;
+  outline-offset: 3px;
 }
 .brand-logo {
   width: 38px;
@@ -95,5 +102,52 @@ async function handleLogout() {
 }
 .role-tag {
   margin-right: 2px;
+}
+
+/* 6.9.67：窄屏顶栏适配——品牌名 + 截断用户名 + 退出按钮全部留在视口内 */
+@media (max-width: 768px) {
+  .app-header {
+    gap: 8px;
+    padding: 0 12px;
+  }
+  .header-brand {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .brand-logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  .brand-info {
+    min-width: 0;
+  }
+  .brand-name {
+    font-size: 16px;
+    white-space: nowrap;
+  }
+  .brand-description {
+    display: none;
+  }
+  .header-right {
+    gap: 8px;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+  .role-tag {
+    display: none;
+  }
+  .user-name {
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .header-right :deep(.el-button) {
+    flex-shrink: 0;
+    padding: 4px 8px;
+  }
 }
 </style>

@@ -30,8 +30,11 @@ class PaperPersistenceTests(TestCase):
 
     def tearDown(self):
         # 精确清理：只删本测试创建的数据，避免影响正式库/其他测试。
-        PaperQuestion.objects.filter(paper__paper_date__year=2026).delete()
-        DailyPaper.objects.filter(paper_date__year=2026).delete()
+        # C09 不传日期会按本地时区生成「今天」的试卷，年份需同时覆盖固定日期与当前年份，
+        # 否则跨年后残留 PaperQuestion 会因 PROTECT 外键导致清理失败。
+        years = {self.fixed_date.year, timezone.localdate().year}
+        PaperQuestion.objects.filter(paper__paper_date__year__in=years).delete()
+        DailyPaper.objects.filter(paper_date__year__in=years).delete()
         Question.objects.filter(subject=self.subject).delete()
         Subject.objects.filter(pk=self.subject.pk).delete()
 

@@ -7,9 +7,15 @@ export function extractApiErrorMessage(error, fallback) {
   const data = error.response?.data
 
   if (!error.response) {
-    return error.request
-      ? `${fallback}：连接失败，请检查后端服务是否运行`
-      : `${fallback}：${error.message}`
+    // 6.9.67：请求超时（axios ECONNABORTED / timeout）与网络不可达分开提示，避免误导为后端未启动
+    const isTimeout = error.code === 'ECONNABORTED' || /timeout/i.test(error.message || '')
+    if (isTimeout) {
+      return `${fallback}：请求超时，请稍后重试`
+    }
+    if (error.request) {
+      return `${fallback}：连接失败，请检查网络或后端服务是否运行`
+    }
+    return `${fallback}：${error.message}`
   }
 
   if (status === 400) {

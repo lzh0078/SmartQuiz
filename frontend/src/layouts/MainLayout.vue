@@ -37,16 +37,18 @@ function navigate(path) {
 
 <template>
   <div class="main-layout">
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
     <AppHeader />
 
     <!-- 窄屏底部 tab：侧栏隐藏后保证所有有权限的页面都可达 -->
-    <nav class="mobile-tabbar">
+    <nav class="mobile-tabbar" aria-label="主导航">
       <button
         v-for="item in mobileTabs"
         :key="item.path"
         type="button"
         class="mobile-tab"
         :class="{ active: isActive(item.path) }"
+        :aria-current="isActive(item.path) ? 'page' : undefined"
         @click="navigate(item.path)"
       >
         <el-icon><component :is="item.icon" /></el-icon>
@@ -56,7 +58,9 @@ function navigate(path) {
         type="button"
         class="mobile-tab"
         :class="{ active: moreActive }"
-        aria-label="更多"
+        aria-label="更多功能"
+        aria-haspopup="dialog"
+        :aria-expanded="moreDrawerVisible"
         @click="moreDrawerVisible = true"
       >
         <el-icon><More /></el-icon>
@@ -79,6 +83,7 @@ function navigate(path) {
           type="button"
           class="drawer-menu-item"
           :class="{ active: isActive(item.path) }"
+          :aria-current="isActive(item.path) ? 'page' : undefined"
           @click="navigate(item.path)"
         >
           <el-icon><component :is="item.icon" /></el-icon>
@@ -91,7 +96,7 @@ function navigate(path) {
     <div class="layout-body">
       <AppSidebar />
 
-      <main class="main-content">
+      <main id="main-content" class="main-content" tabindex="-1">
         <div class="content-inner">
           <router-view />
         </div>
@@ -127,6 +132,31 @@ function navigate(path) {
   width: 100%;
   max-width: 1440px;
   margin: 0 auto;
+}
+
+/* 6.9.67 无障碍：键盘首个 Tab 可跳过导航直达主内容；视觉隐藏、聚焦时浮现 */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 3000;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #409eff;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.4;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
+  transition: top 0.15s ease;
+}
+.skip-link:focus {
+  top: 12px;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+.main-content:focus {
+  outline: none;
 }
 
 /* 桌面布局保持原样：窄屏导航容器默认不渲染 */

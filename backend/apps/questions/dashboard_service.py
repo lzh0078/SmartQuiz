@@ -17,6 +17,7 @@
     的 paper_id / question_count / answer_unlock_at。
 """
 
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from .models import AnswerRecord, DailyPaper, Question, Subject
@@ -26,7 +27,10 @@ RECENT_PAPER_LIMIT = 30
 
 
 def _build_mine(user, now):
-    """最近 30 份可见非练习卷中已解锁卷的作答统计（口径同旧前端逐卷聚合）。"""
+    """最近 30 份可见非练习卷中已解锁卷的作答统计（口径同旧前端逐卷聚合）。
+
+    6.9.67：作答数与答对数由两次 count() 合并为一次条件聚合，减少一次查询。
+    """
     recent = list(
         visible_papers_for_user(user)
         .exclude(source=DailyPaper.SOURCE_PRACTICE)
@@ -38,14 +42,15 @@ def _build_mine(user, now):
         for paper_id, unlock_at in recent
         if unlock_at is not None and unlock_at <= now
     ]
-    records = AnswerRecord.objects.filter(user=user, paper_id__in=readable_ids)
-    answered = records.count()
-    correct = records.filter(is_correct=True).count()
+    totals = AnswerRecord.objects.filter(user=user, paper_id__in=readable_ids).aggregate(
+        answered=Count("id"),
+        correct=Count("id", filter=Q(is_correct=True)),
+    )
     return {
         "papers_considered": len(recent),
         "readable": len(readable_ids),
-        "answered": answered,
-        "correct": correct,
+        "answered": totals["answered"] or 0,
+        "correct": totals["correct"] or 0,
     }
 
 

@@ -7,7 +7,7 @@ cd backend
 .venv/bin/python manage.py test apps.questions
 ```
 
-468 项（约 8 分钟，完整跑在临时测试库上），按测试文件覆盖：
+474 项（约 5–6 分钟，完整跑在临时测试库上），按测试文件覆盖：
 
 - 认证与 CSRF（登录、登出、错误口令、Referer 兜底、上游 TLS 场景）
 - 权限边界（匿名读试卷、普通用户改题、管理员接口 403/401）
@@ -29,6 +29,7 @@ cd backend
 - 报错反馈（重复提交、状态机流转、管理员回复/内部备注/处理历史）
 - 注册（三档开关、邀请码、防枚举、限速、CSRF、新用户无管理权限）
 - 安全加固（`/admin/` 内网限制、登录审计、注册限速 429）
+- 查询聚合与复用（首页我的作答、错题本汇总各单次条件聚合 SQL；报错/反馈分页参数复用 `common` 工具）（6.9.67）
 
 约定：
 
@@ -42,7 +43,7 @@ cd backend
 
 ```bash
 cd frontend
-node --test tests/*.test.mjs     # 152 项
+node --test tests/*.test.mjs     # 165 项
 # 或逐个：
 node tests/mathNormalize.test.mjs      # 27 项：伪 LaTeX 归一化与环境块切分
 node tests/feedbackRule.test.mjs       # 18 项：反馈状态机/文案
@@ -53,17 +54,19 @@ node tests/stats.test.mjs              # 11 项：学习统计格式化
 node tests/paperReport.test.mjs        #  8 项：提交后反馈报告
 node tests/practice.test.mjs           #  8 项：专项练习表单/校验
 node tests/textClean.test.mjs          #  7 项：解析清洗、时间格式、hash 截断
+node tests/accessibility.test.mjs      #  7 项：无障碍与交互语义/自动聚焦/窄屏顶栏
 node tests/dailyPaperDesktop.test.mjs  #  6 项：桌面整卷平铺
-node tests/dashboard.test.mjs          #  6 项：首页四卡片与四态文案
+node tests/dashboard.test.mjs          #  7 项：首页四卡片与四态文案/主副文案拆分
 node tests/questionBank.test.mjs       #  5 项：题库分页参数/响应归一/删空回退
 node tests/frontendPerf.test.mjs       #  5 项：KaTeX 懒加载/Element Plus 按需/断点统一/弹窗全屏/骨架屏
 node tests/nearDuplicate.test.mjs      #  5 项：近似题提示展示
+node tests/apiError.test.mjs           #  5 项：错误提示提取与超时/网络区分
 node tests/questionCopy.test.mjs       #  4 项：题目一键复制文本
 node tests/mathTextLayout.test.mjs     #  4 项：公式排版/行高与环境块切分
 node tests/optionLineHeight.test.mjs   #  1 项：选项行高（防公式重叠）
 ```
 
-`blankLine.test.mjs` 的 lim 样本优先读本地 `_work/review/lim_samples.json`（生产导出，不入库）；公开仓库 / CI 没有 `_work` 时自动回退到 `tests/fixtures/lim_samples.json` 合成样本（同字段/题号结构），两条路径均为 152 项。
+`blankLine.test.mjs` 的 lim 样本优先读本地 `_work/review/lim_samples.json`（生产导出，不入库）；公开仓库 / CI 没有 `_work` 时自动回退到 `tests/fixtures/lim_samples.json` 合成样本（同字段/题号结构），两条路径均为 165 项。
 
 覆盖的重点：
 
@@ -96,3 +99,8 @@ node scripts/verify/math-view-integration.cjs
 并核对登录态下关键 API（题目详情脱敏、试卷列表/状态、作答、报告等）全部 200、
 正式站下发的 `MathText` chunk 含环境块切分正则；全程不提交作答与反馈，
 仅产生 `last_login` 与会话记录两条写入。14 项断言全部通过。
+
+## 无障碍与正式站移动视口实访（6.9.67）
+
+- 前端单测新增 `accessibility.test.mjs`（7 项：文档语言/标题/主题色、首页可聚焦卡片、趋势图键盘与 aria、移动导航、skip-link、`prefers-reduced-motion`、登录/注册自动聚焦与窄屏顶栏）与 `apiError.test.mjs`（5 项），`dashboard.test.mjs` 增至 7 项，前端合计 165 项；后端新增查询聚合与分页参数复用测试，全量 474 项。
+- 正式站只读实访扩展到**桌面 1366×900 + 移动 390×844**：匿名首页 HTML/CSS（`prefers-reduced-motion`、`.skip-link`）、移动登录页与注册页卡片宽度与自动聚焦、登录后首页四卡等高/图标/主副文案、skip-link 键盘跳转、今日数学卷 KaTeX、历史卷、统计空态、错题本、我的反馈、移动端卡片单列与底部导航 aria、窄屏顶栏（副标题/角色标签隐藏、用户名截断、退出按钮完整可见）与更多抽屉，共 18 项断言全部通过；实访不提交作答/反馈，仅产生登录会话写入。

@@ -25,7 +25,7 @@ from ..serializers import (
     QuestionReportSerializer,
     QuestionReportStatusSerializer,
 )
-from .common import _paginate_queryset, _parse_date
+from .common import _paginate_queryset, _parse_date, _positive_int_param
 
 
 class QuestionReportSubmitView(APIView):
@@ -96,40 +96,6 @@ class QuestionReportSubmitView(APIView):
             {"code": "REPORT_OK", "id": report.pk},
             status=status.HTTP_201_CREATED,
         )
-
-
-def _positive_int_param(params, key, default, max_value=None):
-    raw = params.get(key)
-    if raw in (None, ""):
-        return default
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        raise ValidationError({key: "必须为正整数"})
-    if value < 1:
-        raise ValidationError({key: "必须为正整数"})
-    if max_value is not None and value > max_value:
-        raise ValidationError({key: "不能超过 %d" % max_value})
-    return value
-
-
-def _paginate_queryset(request, queryset, serializer_class, default_page_size=20):
-    page = _positive_int_param(request.query_params, "page", 1)
-    page_size = _positive_int_param(
-        request.query_params, "page_size", default_page_size, max_value=100
-    )
-    count = queryset.count()
-    start = (page - 1) * page_size
-    items = list(queryset[start:start + page_size])
-    data = serializer_class(items, many=True).data
-    total_pages = (count + page_size - 1) // page_size if count else 0
-    return {
-        "count": count,
-        "page": page,
-        "page_size": page_size,
-        "total_pages": total_pages,
-        "results": data,
-    }
 
 
 def _filter_reports(queryset, params, *, include_status=True):

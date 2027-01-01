@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getRegistrationInfo, initCsrf, register as apiRegister } from '../api/auth'
@@ -16,6 +16,7 @@ const { loginAction } = useAuth()
 const ui = ref(registrationUiState(null))
 const username = ref('')
 const password = ref('')
+const usernameInput = ref(null)
 const confirmPassword = ref('')
 const inviteCode = ref('')
 const errorMsg = ref('')
@@ -25,6 +26,12 @@ const submitted = ref(false)
 async function loadInfo() {
   try {
     ui.value = registrationUiState(await getRegistrationInfo())
+    // 6.9.67：初始 ui.mode 为 closed，表单在配置返回后才渲染；
+    // 必须等本次 DOM 更新完成后再聚焦，否则 ref 仍为 null，自动聚焦失效。
+    await nextTick()
+    if (ui.value.mode !== 'closed' && !submitted.value) {
+      usernameInput.value?.focus?.()
+    }
   } catch (e) {
     errorMsg.value = describeRequestError(e, '读取注册配置失败')
   }
@@ -73,7 +80,9 @@ async function handleRegister() {
   }
 }
 
-onMounted(loadInfo)
+onMounted(() => {
+  loadInfo()
+})
 </script>
 
 <template>
@@ -93,6 +102,7 @@ onMounted(loadInfo)
         type="success"
         show-icon
         :closable="false"
+        role="status"
         class="form-alert"
       />
       <el-alert
@@ -101,12 +111,14 @@ onMounted(loadInfo)
         type="warning"
         show-icon
         :closable="false"
+        role="status"
         class="form-alert"
       />
 
       <el-form v-if="!submitted && ui.mode !== 'closed'" label-position="top" @submit.prevent="handleRegister">
         <el-form-item label="用户名">
           <el-input
+            ref="usernameInput"
             v-model="username"
             autocomplete="username"
             placeholder="3–20 位字母、数字或下划线"
@@ -147,6 +159,7 @@ onMounted(loadInfo)
           type="error"
           show-icon
           :closable="false"
+          role="alert"
           class="form-alert"
         />
 
@@ -170,17 +183,20 @@ onMounted(loadInfo)
 <style scoped>
 .register-page {
   min-height: 100vh;
+  box-sizing: border-box;
+  padding: 24px 16px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: linear-gradient(135deg, #263445 0%, #3a4a5f 100%);
 }
 .register-card {
-  width: 400px;
+  width: 100%;
+  max-width: 400px;
   padding: 32px;
   background: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 25%);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 28%);
 }
 .register-brand {
   display: flex;
@@ -205,7 +221,8 @@ onMounted(loadInfo)
   align-items: center;
   justify-content: center;
   border-radius: 10px;
-  background: #409eff;
+  background: linear-gradient(135deg, #409eff 0%, #2b7de9 100%);
+  box-shadow: 0 6px 16px rgb(64 158 255 / 35%);
   color: #ffffff;
   font-size: 18px;
   font-weight: 700;
@@ -222,5 +239,18 @@ onMounted(loadInfo)
   text-align: center;
   font-size: 12px;
   color: #909399;
+}
+.register-footnote a {
+  color: #409eff;
+  text-decoration: none;
+}
+.register-footnote a:hover,
+.register-footnote a:focus-visible {
+  text-decoration: underline;
+}
+@media (max-width: 768px) {
+  .register-card {
+    padding: 24px 20px;
+  }
 }
 </style>
